@@ -1,0 +1,47 @@
+name: Ashguard AI Security & Governance Audit
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  ashguard-audit:
+    name: OWASP LLM & NIST AI RMF Audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Ashguard
+        run: pip install ashguard
+
+      - name: Run Ashguard security scan & generate governance artifacts
+        run: |
+          ashguard scan . \
+            --format all \
+            --output-dir ashguard-artifacts \
+            --fail-on high
+
+      - name: Upload Ashguard reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ashguard-governance-reports
+          path: |
+            ashguard-artifacts/ashguard-report.html
+            ashguard-artifacts/ashguard-report.json
+            ashguard-artifacts/AI_GOVERNANCE_CARD.md
+          retention-days: 30
