@@ -4,7 +4,7 @@
 
 **Zero-API-cost, offline static security auditor & NIST AI RMF governance card generator for Python & JS/TS AI repositories.**
 
-[![PyPI version](https://img.shields.io/badge/PyPI-v0.1.0-F59E0B?style=flat-square&logo=pypi&logoColor=white)](https://pypi.org/project/ashguard/)
+[![PyPI version](https://img.shields.io/pypi/v/ashguard?style=flat-square&logo=pypi&logoColor=white&color=F59E0B)](https://pypi.org/project/ashguard/)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![OWASP LLM Top 10](https://img.shields.io/badge/OWASP-LLM%20Top%2010-EF4444?style=flat-square&logo=owasp&logoColor=white)](https://owasp.org/www-project-top-10-for-large-language-model-applications/)
 [![NIST AI RMF](https://img.shields.io/badge/NIST-AI%20RMF%201.0-10B981?style=flat-square)](https://www.nist.gov/itl/ai-risk-management-framework)
@@ -12,7 +12,7 @@
 
 <br />
 
-<img src="assets/report-preview.png" alt="Ashguard HTML Security & AI Governance Report" width="920" />
+<img src="https://raw.githubusercontent.com/drakebrodsky/ashguard/main/assets/report-preview.png" alt="Ashguard HTML Security & AI Governance Report" width="920" />
 
 </div>
 
@@ -137,4 +137,4 @@ docker run --rm -v "$(pwd):/workspace" ashguard scan /workspace --format all --o
 
 ## License
 
-Released under the [MIT License](LICENSE).
+Released under the [MIT License](https://github.com/drakebrodsky/ashguard/blob/main/LICENSE).
