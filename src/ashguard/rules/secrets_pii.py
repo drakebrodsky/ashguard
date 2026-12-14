@@ -145,6 +145,9 @@ def _scan_api_keys(lines: list[str], relative_path: str) -> list[Finding]:
 def _scan_system_prompt_leaks(lines: list[str], relative_path: str) -> list[Finding]:
     findings: list[Finding] = []
     for idx, line in enumerate(lines, start=1):
+        stripped = line.strip()
+        if stripped.startswith(("#", "//", "'- ", '"- ', "'+ ", '"+ ')):
+            continue
         if SYSTEM_PROMPT_SECRET_RE.search(line):
             findings.append(
                 Finding(

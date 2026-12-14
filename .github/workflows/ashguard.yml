@@ -25,12 +25,15 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install Ashguard
-        run: pip install ashguard
+      - name: Install Ashguard (local editable + dev)
+        run: pip install -e ".[dev]"
+
+      - name: Run test suite
+        run: pytest -v
 
       - name: Run Ashguard security scan & generate governance artifacts
         run: |
-          ashguard scan . \
+          ashguard scan src \
             --format all \
             --output-dir ashguard-artifacts \
             --fail-on high
