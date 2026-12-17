@@ -1,4 +1,4 @@
-"""Core data models for Ashguard findings and audit reports."""
+"""Core data models for Ashguard findings, risk acceptances, and audit reports."""
 
 from __future__ import annotations
 
@@ -7,6 +7,9 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Any
+
+from ashguard.crosswalk import ControlCrosswalk, get_crosswalk
+from ashguard.provenance import GitProvenance, compute_evidence_hash
 
 
 class Severity(str, Enum):
@@ -69,16 +72,43 @@ class Finding:
     explanation: str
     remediation_diff: str
     title: str = ""
+    controls: ControlCrosswalk = field(init=False)
 
     def __post_init__(self) -> None:
         if not self.title:
             self.title = f"{self.rule_id} ({self.owasp_category})"
+        self.controls = get_crosswalk(self.rule_id)
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
         data["nist_rmf_function"] = self.nist_rmf_function.value
         data["severity"] = self.severity.value
+        data["controls"] = self.controls.to_dict()
         return data
+
+
+@dataclass(slots=True)
+class AcceptedFinding:
+    """A finding suppressed under an active, time-bound GRC risk acceptance."""
+
+    finding: Finding
+    owner: str
+    approver: str
+    justification: str
+    compensating_control: str
+    expires_on: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "finding": self.finding.to_dict(),
+            "exception": {
+                "owner": self.owner,
+                "approver": self.approver,
+                "justification": self.justification,
+                "compensating_control": self.compensating_control,
+                "expires_on": self.expires_on,
+            },
+        }
 
 
 @dataclass
@@ -90,11 +120,17 @@ class AuditReport:
     findings: list[Finding] = field(default_factory=list)
     detected_providers: list[str] = field(default_factory=list)
     detected_frameworks: list[str] = field(default_factory=list)
+    detected_models: list[str] = field(default_factory=list)
     dependencies: dict[str, str] = field(default_factory=dict)
+    accepted_findings: list[AcceptedFinding] = field(default_factory=list)
+    expired_exceptions: list[dict[str, str]] = field(default_factory=list)
+    invalid_exceptions: list[dict[str, str]] = field(default_factory=list)
+    provenance: GitProvenance = field(default_factory=GitProvenance)
+    policy_profile: dict[str, Any] = field(default_factory=dict)
     timestamp: str = field(
         default_factory=lambda: datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     )
-    tool_version: str = "0.1.0"
+    tool_version: str = "0.2.0"
 
     @property
     def readiness_score(self) -> int:
@@ -117,6 +153,8 @@ class AuditReport:
 
     @property
     def compliance_status(self) -> str:
+        if self.expired_exceptions:
+            return "EXPIRED EXCEPTION"
         score = self.readiness_score
         if score >= 85 and self.severity_counts[Severity.CRITICAL.value] == 0:
             return "READY FOR REVIEW"
@@ -153,6 +191,27 @@ class AuditReport:
             penalties[finding.nist_rmf_function.value] += finding.severity.weight
         return {fn: max(0, 100 - pen) for fn, pen in penalties.items()}
 
+    @property
+    def evidence_sha256(self) -> str:
+        """Deterministic SHA-256 evidence digest linking findings, commit, and timestamp."""
+        canonical_payload = {
+            "tool_version": self.tool_version,
+            "timestamp": self.timestamp,
+            "target_path": self.target_path,
+            "scanned_files": self.scanned_files,
+            "commit_sha": self.provenance.commit_sha,
+            "is_dirty": self.provenance.is_dirty,
+            "findings": [
+                (f.rule_id, f.file_path, f.line_number, f.severity.value)
+                for f in self.findings
+            ],
+            "accepted": [
+                (a.finding.rule_id, a.finding.file_path, a.expires_on, a.approver)
+                for a in self.accepted_findings
+            ],
+        }
+        return compute_evidence_hash(canonical_payload)
+
     def has_findings_at_or_above(self, threshold: Severity) -> bool:
         return any(f.severity.rank >= threshold.rank for f in self.findings)
 
@@ -166,14 +225,21 @@ class AuditReport:
             "readiness_score": self.readiness_score,
             "risk_grade": self.risk_grade,
             "compliance_status": self.compliance_status,
+            "evidence_sha256": self.evidence_sha256,
+            "provenance": self.provenance.to_dict(),
+            "policy_profile": self.policy_profile,
             "severity_counts": self.severity_counts,
             "owasp_counts": self.owasp_counts,
             "nist_counts": self.nist_counts,
             "nist_scores": self.nist_scores,
             "detected_providers": self.detected_providers,
             "detected_frameworks": self.detected_frameworks,
+            "detected_models": self.detected_models,
             "dependencies": self.dependencies,
             "findings": [f.to_dict() for f in self.findings],
+            "accepted_findings": [a.to_dict() for a in self.accepted_findings],
+            "expired_exceptions": self.expired_exceptions,
+            "invalid_exceptions": self.invalid_exceptions,
         }
 
     def to_json(self, indent: int = 2) -> str:
