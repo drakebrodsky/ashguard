@@ -1,4 +1,4 @@
-"""Typer CLI entrypoints for Ashguard (`scan`, `card`, `init-ci`)."""
+"""Typer CLI entrypoints for Ashguard (`scan`, `card`, `init-ci`, `init-config`)."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from rich.console import Console
 from rich.panel import Panel
 
 from ashguard import __version__
+from ashguard.config import SAMPLE_CONFIG_TEMPLATE, load_config
 from ashguard.models import Severity
 from ashguard.reporters.html_dashboard import write_html_report
 from ashguard.reporters.nist_card import write_governance_card
@@ -121,7 +122,7 @@ def scan(
     fail_on: Optional[str] = typer.Option(
         None,
         "--fail-on",
-        help="Exit with code 1 if findings meet or exceed severity (low|medium|high|critical).",
+        help="Exit with code 1 if findings meet or exceed severity (low|medium|high|critical). Overrides .ashguard.toml.",
     ),
     output_dir: Path = typer.Option(
         Path("."),
@@ -129,17 +130,35 @@ def scan(
         "-o",
         help="Directory where generated report artifacts are saved.",
     ),
+    config: Optional[Path] = typer.Option(
+        None,
+        "--config",
+        "-c",
+        help="Explicit path to a .ashguard.toml policy configuration file.",
+    ),
+    exclude_tests: bool = typer.Option(
+        False,
+        "--exclude-tests",
+        help="Exclude test directories and test/fixture files from production readiness scoring.",
+    ),
 ) -> None:
-    """Scan a repository or source file for OWASP LLM Top 10 & AI supply-chain risks."""
-    threshold: Optional[Severity] = None
+    """Scan a repository or source file for OWASP LLM Top 10 & AI governance risks."""
+    cli_threshold: Optional[Severity] = None
     if fail_on is not None:
         try:
-            threshold = Severity.from_str(fail_on)
+            cli_threshold = Severity.from_str(fail_on)
         except ValueError as exc:
             console.print(f"[bold red]Error:[/bold red] {exc}")
             raise typer.Exit(code=2) from exc
 
-    report = scan_path(path)
+    try:
+        loaded_config = load_config(path, explicit_config=config)
+    except (FileNotFoundError, ValueError) as exc:
+        console.print(f"[bold red]Config error:[/bold red] {exc}")
+        raise typer.Exit(code=2) from exc
+
+    effective_threshold = cli_threshold or loaded_config.effective_fail_on
+    report = scan_path(path, config=loaded_config, exclude_tests=exclude_tests)
 
     if format in (OutputFormat.html, OutputFormat.json, OutputFormat.all):
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -173,10 +192,17 @@ def scan(
             )
         )
 
-    if threshold is not None and report.has_findings_at_or_above(threshold):
+    if report.expired_exceptions:
+        console.print(
+            f"[bold #EF4444]Policy gate failed:[/bold #EF4444] "
+            f"{len(report.expired_exceptions)} expired risk exception(s) must be remediated or renewed."
+        )
+        raise typer.Exit(code=1)
+
+    if effective_threshold is not None and report.has_findings_at_or_above(effective_threshold):
         console.print(
             f"[bold #EF4444]Policy gate failed:[/bold #EF4444] Found issues at or above "
-            f"[bold]{threshold.value}[/bold] severity."
+            f"[bold]{effective_threshold.value}[/bold] severity."
         )
         raise typer.Exit(code=1)
 
@@ -195,9 +221,26 @@ def card(
         "-o",
         help="Destination path for the generated Markdown governance card.",
     ),
+    config: Optional[Path] = typer.Option(
+        None,
+        "--config",
+        "-c",
+        help="Explicit path to a .ashguard.toml policy configuration file.",
+    ),
+    exclude_tests: bool = typer.Option(
+        False,
+        "--exclude-tests",
+        help="Exclude test directories and test/fixture files from governance evaluation.",
+    ),
 ) -> None:
-    """Auto-generate a NIST AI RMF aligned AI_GOVERNANCE_CARD.md for a repository."""
-    report = scan_path(path)
+    """Auto-generate a NIST AI RMF & multi-framework AI_GOVERNANCE_CARD.md for a repository."""
+    try:
+        loaded_config = load_config(path, explicit_config=config)
+    except (FileNotFoundError, ValueError) as exc:
+        console.print(f"[bold red]Config error:[/bold red] {exc}")
+        raise typer.Exit(code=2) from exc
+
+    report = scan_path(path, config=loaded_config, exclude_tests=exclude_tests)
     output_path = write_governance_card(report, output)
     console.print(
         Panel(
@@ -205,8 +248,10 @@ def card(
             f"  Target: [bold]{report.target_path}[/bold]\n"
             f"  Readiness Score: [bold #F59E0B]{report.readiness_score}/100[/bold #F59E0B] "
             f"(Grade {report.risk_grade})\n"
-            f"  Findings: [bold]{len(report.findings)}[/bold] across "
+            f"  Findings: [bold]{len(report.findings)}[/bold] open, "
+            f"[bold]{len(report.accepted_findings)}[/bold] risk-accepted across "
             f"[bold]{report.scanned_files}[/bold] scanned file(s)\n"
+            f"  Evidence SHA-256: [dim]{report.evidence_sha256[:16]}...[/dim]\n"
             f"  Output: [bold]{output_path}[/bold]",
             title="[bold #F59E0B]Ashguard Governance Card[/bold #F59E0B]",
             border_style="#F59E0B",
@@ -248,6 +293,43 @@ def init_ci(
             f"  Path: [bold]{workflow_file}[/bold]\n"
             f"  Triggers: push & pull_request on main/master + workflow_dispatch",
             title="[bold #F59E0B]Ashguard CI Initialized[/bold #F59E0B]",
+            border_style="#10B981",
+        )
+    )
+
+
+@app.command("init-config")
+def init_config(
+    path: Path = typer.Option(
+        Path("."),
+        "--path",
+        "-p",
+        help="Target repository root where .ashguard.toml will be created.",
+    ),
+    force: bool = typer.Option(
+        False,
+        "--force",
+        "-f",
+        help="Overwrite an existing .ashguard.toml file.",
+    ),
+) -> None:
+    """Scaffold a policy-as-code `.ashguard.toml` with SR 11-7 risk tiering & exception register."""
+    cfg_file = path / ".ashguard.toml"
+    if cfg_file.exists() and not force:
+        console.print(
+            f"[bold #F59E0B]Config already exists:[/bold #F59E0B] {cfg_file}\n"
+            "Pass [bold]--force[/bold] to overwrite."
+        )
+        raise typer.Exit(code=1)
+
+    cfg_file.parent.mkdir(parents=True, exist_ok=True)
+    cfg_file.write_text(SAMPLE_CONFIG_TEMPLATE, encoding="utf-8")
+    console.print(
+        Panel(
+            f"[bold #10B981]Created Ashguard Policy Configuration[/bold #10B981]\n"
+            f"  Path: [bold]{cfg_file}[/bold]\n"
+            f"  Includes: SR 11-7 risk tiering, sign-off owners, and time-bound risk exceptions",
+            title="[bold #F59E0B]Ashguard Policy Initialized[/bold #F59E0B]",
             border_style="#10B981",
         )
     )

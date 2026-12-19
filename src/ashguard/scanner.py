@@ -1,13 +1,16 @@
-"""Repository file discovery (.gitignore-aware) and static rule execution engine."""
+"""Repository file discovery (.gitignore-aware), policy evaluation, and static rule execution."""
 
 from __future__ import annotations
 
 import fnmatch
 import os
+from datetime import date
 from pathlib import Path
 
 from ashguard import __version__
-from ashguard.models import AuditReport, Finding
+from ashguard.config import AshguardConfig, load_config
+from ashguard.models import AcceptedFinding, AuditReport, Finding
+from ashguard.provenance import capture_git_provenance
 from ashguard.rules import (
     detect_ai_stack,
     extract_dependencies,
@@ -36,6 +39,10 @@ DEFAULT_IGNORED_DIRS: frozenset[str] = frozenset(
         ".idea",
         ".vscode",
     }
+)
+
+TEST_DIR_NAMES: frozenset[str] = frozenset(
+    {"tests", "test", "__tests__", "fixtures", "__mocks__"}
 )
 
 SCANNABLE_EXTENSIONS: frozenset[str] = frozenset(
@@ -147,7 +154,6 @@ class GitIgnoreMatcher:
 
         for pattern, is_negated, dir_only in self.rules:
             if dir_only and not is_dir:
-                # Also ignore files inside an ignored directory pattern
                 matched = any(fnmatch.fnmatch(part, pattern.lstrip("/")) for part in parts[:-1])
             else:
                 matched = self._match_pattern(rel_posix, parts, pattern)
@@ -172,7 +178,6 @@ class GitIgnoreMatcher:
                 or rel_posix.startswith(clean + "/")
             )
 
-        # Basename or any path segment matches
         return any(fnmatch.fnmatch(part, clean) for part in parts) or fnmatch.fnmatch(
             rel_posix, clean
         )
@@ -190,19 +195,40 @@ def is_binary_file(path: Path) -> bool:
         return True
 
 
+def _is_test_path(rel_posix: str, filename: str) -> bool:
+    parts = [p.lower() for p in rel_posix.split("/")]
+    if any(p in TEST_DIR_NAMES for p in parts[:-1]):
+        return True
+    lower = filename.lower()
+    return (
+        lower.startswith("test_")
+        or lower.endswith(("_test.py", ".test.js", ".test.ts", ".test.tsx", ".spec.js", ".spec.ts", ".spec.tsx"))
+    )
+
+
+def _matches_exclude_patterns(rel_posix: str, patterns: list[str]) -> bool:
+    for pattern in patterns:
+        norm = pattern.replace("\\", "/").lstrip("./")
+        if fnmatch.fnmatch(rel_posix, norm) or rel_posix.startswith(norm.rstrip("/") + "/"):
+            return True
+    return False
+
+
 def _is_scannable_text_file(path: Path) -> bool:
     name_lower = path.name.lower()
     suffix_lower = path.suffix.lower()
 
-    # Match .env, .env.local, .env.production, etc.
     if name_lower == ".env" or name_lower.startswith(".env.") or name_lower.endswith(".env"):
         return True
 
-    # Skip Ashguard's own generated artifacts so re-scanning a directory doesn't self-trigger
-    if name_lower in {"ashguard-report.html", "ashguard-report.json", "ai_governance_card.md"}:
+    if name_lower in {
+        "ashguard-report.html",
+        "ashguard-report.json",
+        "ai_governance_card.md",
+        ".ashguard.toml",
+    }:
         return False
 
-    # Requirements files
     if name_lower.startswith("requirements") and suffix_lower == ".txt":
         return True
 
@@ -212,13 +238,16 @@ def _is_scannable_text_file(path: Path) -> bool:
     return suffix_lower in SCANNABLE_EXTENSIONS
 
 
-def discover_files(target: Path) -> tuple[list[Path], list[Path]]:
-    """Discover scannable text files and model artifact files respecting .gitignore.
-
-    Returns:
-        (text_files, model_artifact_files)
-    """
+def discover_files(
+    target: Path,
+    *,
+    exclude_tests: bool = False,
+    exclude_paths: list[str] | None = None,
+) -> tuple[list[Path], list[Path]]:
+    """Discover scannable text files and model artifact files respecting .gitignore."""
     resolved = target.resolve()
+    extra_excludes = exclude_paths or []
+
     if resolved.is_file():
         suffix = resolved.suffix.lower()
         if suffix in MODEL_ARTIFACT_EXTENSIONS:
@@ -237,13 +266,17 @@ def discover_files(target: Path) -> tuple[list[Path], list[Path]]:
     for root_str, dirnames, filenames in os.walk(resolved):
         root_path = Path(root_str)
 
-        # Prune ignored directories in-place for speed
         kept_dirs: list[str] = []
         for dirname in sorted(dirnames):
             if dirname in DEFAULT_IGNORED_DIRS:
                 continue
+            if exclude_tests and dirname.lower() in TEST_DIR_NAMES:
+                continue
             dir_path = root_path / dirname
             if matcher.is_ignored(dir_path, is_dir=True):
+                continue
+            rel_dir = dir_path.relative_to(resolved).as_posix()
+            if _matches_exclude_patterns(rel_dir, extra_excludes):
                 continue
             kept_dirs.append(dirname)
         dirnames[:] = kept_dirs
@@ -251,6 +284,12 @@ def discover_files(target: Path) -> tuple[list[Path], list[Path]]:
         for filename in sorted(filenames):
             file_path = root_path / filename
             if matcher.is_ignored(file_path, is_dir=False):
+                continue
+
+            rel_posix = file_path.relative_to(resolved).as_posix()
+            if exclude_tests and _is_test_path(rel_posix, filename):
+                continue
+            if _matches_exclude_patterns(rel_posix, extra_excludes):
                 continue
 
             suffix = file_path.suffix.lower()
@@ -275,17 +314,112 @@ def discover_files(target: Path) -> tuple[list[Path], list[Path]]:
     return text_files, artifact_files
 
 
-def scan_path(target: str | Path) -> AuditReport:
-    """Run all Ashguard static security rules and AI stack discovery on a file or directory."""
+def _apply_policy_exceptions(
+    findings: list[Finding],
+    config: AshguardConfig,
+    as_of_date: date | None = None,
+) -> tuple[list[Finding], list[AcceptedFinding], list[dict[str, str]], list[dict[str, str]]]:
+    """Evaluate disabled rules and time-bound GRC risk exceptions against findings."""
+    disabled = set(config.disabled_rules)
+    active_findings: list[Finding] = []
+    accepted: list[AcceptedFinding] = []
+    expired_records: list[dict[str, str]] = []
+    invalid_records: list[dict[str, str]] = []
+    seen_expired_keys: set[tuple[str, str, str]] = set()
+    seen_invalid_keys: set[tuple[str, str]] = set()
+
+    # Validate configured exceptions up front so even non-matching malformed ones are surfaced
+    for exc in config.exceptions:
+        if not exc.is_complete():
+            inv_key = (exc.rule_id, exc.file_path)
+            if inv_key not in seen_invalid_keys:
+                seen_invalid_keys.add(inv_key)
+                invalid_records.append(
+                    {
+                        "rule_id": exc.rule_id or "<missing>",
+                        "file_path": exc.file_path or "<missing>",
+                        "reason": (
+                            "Incomplete risk exception: requires rule_id, file_path, owner, "
+                            "approver, justification, compensating_control, and valid YYYY-MM-DD expires_on."
+                        ),
+                    }
+                )
+
+    for finding in findings:
+        if finding.rule_id.upper() in disabled:
+            continue
+
+        matched_exc = next(
+            (exc for exc in config.exceptions if exc.matches(finding.rule_id, finding.file_path)),
+            None,
+        )
+        if matched_exc is None:
+            active_findings.append(finding)
+            continue
+
+        if not matched_exc.is_complete():
+            active_findings.append(finding)
+            continue
+
+        if matched_exc.is_expired(as_of=as_of_date):
+            active_findings.append(finding)
+            exp_key = (matched_exc.rule_id, matched_exc.file_path, matched_exc.expires_on)
+            if exp_key not in seen_expired_keys:
+                seen_expired_keys.add(exp_key)
+                expired_records.append(
+                    {
+                        "rule_id": matched_exc.rule_id,
+                        "file_path": matched_exc.file_path,
+                        "owner": matched_exc.owner,
+                        "approver": matched_exc.approver,
+                        "expires_on": matched_exc.expires_on,
+                    }
+                )
+            continue
+
+        accepted.append(
+            AcceptedFinding(
+                finding=finding,
+                owner=matched_exc.owner,
+                approver=matched_exc.approver,
+                justification=matched_exc.justification,
+                compensating_control=matched_exc.compensating_control,
+                expires_on=matched_exc.expires_on,
+            )
+        )
+
+    return active_findings, accepted, expired_records, invalid_records
+
+
+def scan_path(
+    target: str | Path,
+    *,
+    config: AshguardConfig | None = None,
+    config_path: str | Path | None = None,
+    exclude_tests: bool = False,
+    as_of_date: date | None = None,
+) -> AuditReport:
+    """Run all Ashguard static security rules, stack/model discovery, and policy checks."""
     target_path = Path(target)
     resolved_target = target_path.resolve()
     base_dir = resolved_target if resolved_target.is_dir() else resolved_target.parent
 
-    text_files, artifact_files = discover_files(resolved_target)
+    active_config = config or load_config(
+        resolved_target,
+        explicit_config=Path(config_path) if config_path is not None else None,
+    )
+    effective_exclude_tests = exclude_tests or active_config.exclude_tests
+
+    text_files, artifact_files = discover_files(
+        resolved_target,
+        exclude_tests=effective_exclude_tests,
+        exclude_paths=active_config.exclude_paths,
+    )
 
     findings: list[Finding] = []
     providers: set[str] = set()
     frameworks: set[str] = set()
+    models: set[str] = set()
     dependencies: dict[str, str] = {}
 
     for file_path in text_files:
@@ -299,15 +433,14 @@ def scan_path(target: str | Path) -> AuditReport:
         except ValueError:
             rel_path = file_path.name
 
-        file_findings = run_all_rules(file_path, content, rel_path)
-        findings.extend(file_findings)
+        findings.extend(run_all_rules(file_path, content, rel_path))
 
-        file_providers, file_frameworks = detect_ai_stack(file_path, content)
+        file_providers, file_frameworks, file_models = detect_ai_stack(file_path, content)
         providers.update(file_providers)
         frameworks.update(file_frameworks)
+        models.update(file_models)
 
-        file_deps = extract_dependencies(file_path, content)
-        dependencies.update(file_deps)
+        dependencies.update(extract_dependencies(file_path, content))
 
     for artifact_path in artifact_files:
         try:
@@ -316,7 +449,7 @@ def scan_path(target: str | Path) -> AuditReport:
             rel_path = artifact_path.name
         findings.extend(scan_binary_artifact(artifact_path, rel_path))
 
-    # Deduplicate by (rule_id, file_path, line_number) while preserving richest finding
+    # Deduplicate by (rule_id, file_path, line_number)
     deduped: dict[tuple[str, str, int], Finding] = {}
     for finding in findings:
         key = (finding.rule_id, finding.file_path, finding.line_number)
@@ -328,12 +461,24 @@ def scan_path(target: str | Path) -> AuditReport:
         key=lambda f: (-f.severity.rank, f.file_path, f.line_number, f.rule_id),
     )
 
+    active_findings, accepted_findings, expired_exceptions, invalid_exceptions = (
+        _apply_policy_exceptions(sorted_findings, active_config, as_of_date=as_of_date)
+    )
+
+    provenance = capture_git_provenance(resolved_target)
+
     return AuditReport(
         target_path=str(target_path),
         scanned_files=len(text_files) + len(artifact_files),
-        findings=sorted_findings,
+        findings=active_findings,
         detected_providers=sorted(providers),
         detected_frameworks=sorted(frameworks),
+        detected_models=sorted(models),
         dependencies=dict(sorted(dependencies.items())),
+        accepted_findings=accepted_findings,
+        expired_exceptions=expired_exceptions,
+        invalid_exceptions=invalid_exceptions,
+        provenance=provenance,
+        policy_profile=active_config.to_dict(),
         tool_version=__version__,
     )
