@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ashguard"
-version = "0.1.0"
+version = "0.2.0"
 description = "Zero-API-cost offline static security auditor and NIST AI RMF governance card generator for LLM & AI agent repositories."
 readme = "README.md"
 license = { text = "MIT" }

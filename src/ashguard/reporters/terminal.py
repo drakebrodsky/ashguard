@@ -86,10 +86,9 @@ def render_terminal_report(report: AuditReport, console: Console | None = None) 
     s_color = _score_color(score)
     counts = report.severity_counts
 
-    # Header summary panel
     header_text = Text()
     header_text.append("ASHGUARD", style="bold #F59E0B")
-    header_text.append("  AI Security & NIST AI RMF Static Auditor ", style="bold white")
+    header_text.append("  AI Security & Multi-Framework GRC Auditor ", style="bold white")
     header_text.append(f"v{report.tool_version}\n\n", style="dim")
 
     header_text.append("Target: ", style="dim")
@@ -112,6 +111,19 @@ def render_terminal_report(report: AuditReport, console: Console | None = None) 
     header_text.append(f"MEDIUM {counts['MEDIUM']}", style="bold #F59E0B")
     header_text.append("  |  ", style="dim")
     header_text.append(f"LOW {counts['LOW']}", style="bold #38BDF8")
+    if report.accepted_findings:
+        header_text.append("  |  ", style="dim")
+        header_text.append(f"ACCEPTED {len(report.accepted_findings)}", style="bold #10B981")
+
+    sys_meta = report.policy_profile.get("system", {})
+    if report.policy_profile.get("config_path"):
+        header_text.append("\nRisk Tier: ", style="dim")
+        header_text.append(
+            f"{sys_meta.get('risk_tier_label', 'Tier 2')}",
+            style="bold white",
+        )
+        header_text.append("   |   Data Class: ", style="dim")
+        header_text.append(f"{sys_meta.get('data_classification', 'internal')}", style="#E2E8F0")
 
     if report.detected_providers or report.detected_frameworks:
         header_text.append("\nDetected AI Stack: ", style="dim")
@@ -119,6 +131,19 @@ def render_terminal_report(report: AuditReport, console: Console | None = None) 
             f for f in report.detected_frameworks if f not in report.detected_providers
         ]
         header_text.append(", ".join(stack_items), style="#E2E8F0")
+
+    if report.detected_models:
+        header_text.append("\nDetected Models: ", style="dim")
+        header_text.append(", ".join(report.detected_models), style="bold #38BDF8")
+
+    if report.provenance.is_available:
+        dirty_tag = " (dirty)" if report.provenance.is_dirty else ""
+        header_text.append("\nProvenance: ", style="dim")
+        header_text.append(
+            f"{report.provenance.branch}@{report.provenance.commit_short}{dirty_tag}  |  "
+            f"sha256:{report.evidence_sha256[:12]}",
+            style="dim",
+        )
 
     out.print()
     out.print(
@@ -130,7 +155,34 @@ def render_terminal_report(report: AuditReport, console: Console | None = None) 
         )
     )
 
-    # NIST AI RMF & OWASP Breakdown Table
+    if report.expired_exceptions:
+        exp_lines = "\n".join(
+            f"  - {e['rule_id']} in {e['file_path']} (expired {e['expires_on']}, approver: {e['approver']})"
+            for e in report.expired_exceptions
+        )
+        out.print(
+            Panel(
+                f"[bold #EF4444]Expired Risk Exceptions Detected ({len(report.expired_exceptions)})[/bold #EF4444]\n"
+                f"{exp_lines}",
+                border_style="#EF4444",
+                box=box.ROUNDED,
+            )
+        )
+
+    if report.invalid_exceptions:
+        inv_lines = "\n".join(
+            f"  - {e['rule_id']} ({e['file_path']}): {e['reason']}"
+            for e in report.invalid_exceptions
+        )
+        out.print(
+            Panel(
+                f"[bold #F59E0B]Rejected Incomplete Risk Exceptions ({len(report.invalid_exceptions)})[/bold #F59E0B]\n"
+                f"{inv_lines}",
+                border_style="#F59E0B",
+                box=box.ROUNDED,
+            )
+        )
+
     nist_table = Table(
         title="[bold #F59E0B]NIST AI RMF 1.0 Readiness Breakdown[/bold #F59E0B]",
         box=box.SIMPLE_HEAVY,
@@ -154,10 +206,30 @@ def render_terminal_report(report: AuditReport, console: Console | None = None) 
         )
     out.print(nist_table)
 
+    if report.accepted_findings:
+        exc_table = Table(
+            title="[bold #10B981]Approved Time-Bound Risk Exceptions[/bold #10B981]",
+            box=box.SIMPLE_HEAVY,
+            header_style="bold #E2E8F0",
+            expand=True,
+        )
+        exc_table.add_column("Rule ID", style="bold white")
+        exc_table.add_column("Location")
+        exc_table.add_column("Approver")
+        exc_table.add_column("Expires", justify="right")
+        for acc in report.accepted_findings:
+            exc_table.add_row(
+                acc.finding.rule_id,
+                f"{acc.finding.file_path}:{acc.finding.line_number}",
+                acc.approver,
+                acc.expires_on,
+            )
+        out.print(exc_table)
+
     if not report.findings:
         out.print(
             Panel(
-                "[bold #10B981]All checks passed.[/bold #10B981] Zero OWASP LLM Top 10 or AI "
+                "[bold #10B981]All checks passed.[/bold #10B981] Zero open OWASP LLM Top 10 or AI "
                 "supply-chain security issues detected.",
                 border_style="#10B981",
                 box=box.ROUNDED,
@@ -166,7 +238,6 @@ def render_terminal_report(report: AuditReport, console: Console | None = None) 
         )
         return
 
-    # OWASP Summary Table
     owasp_table = Table(
         title="[bold #F59E0B]OWASP Top 10 for LLM Applications Breakdown[/bold #F59E0B]",
         box=box.SIMPLE_HEAVY,
@@ -179,7 +250,6 @@ def render_terminal_report(report: AuditReport, console: Console | None = None) 
         owasp_table.add_row(category, str(count))
     out.print(owasp_table)
 
-    # Detailed findings with syntax-highlighted snippets
     out.print(f"\n[bold #F59E0B]Detailed Findings ({len(report.findings)})[/bold #F59E0B]")
     for idx, finding in enumerate(report.findings, start=1):
         _render_finding_panel(finding, idx, out)
@@ -191,14 +261,19 @@ def _render_finding_panel(finding: Finding, index: int, console: Console) -> Non
         f"[bold {sev_color}][{finding.severity.value}][/bold {sev_color}] "
         f"[bold white]{finding.rule_id}[/bold white] - {finding.title}"
     )
-    subtitle = f"{finding.owasp_category}  |  NIST {finding.nist_rmf_function.value}"
+    c = finding.controls
+    subtitle = (
+        f"NIST {c.nist_ai_rmf} | 600-1 {c.nist_ai_600_1} | "
+        f"ISO {c.iso_42001} | SOC2 {c.soc2} | ATLAS {c.mitre_atlas}"
+    )
 
     code_text, start_line = _strip_line_prefixes(finding.code_snippet)
     lexer = _guess_lexer(finding.file_path)
 
     console.print(
         Panel(
-            f"[dim]Location:[/dim] [bold white]{finding.file_path}:{finding.line_number}[/bold white]\n"
+            f"[dim]Location:[/dim] [bold white]{finding.file_path}:{finding.line_number}[/bold white]  "
+            f"[dim]|  EU AI Act:[/dim] {c.eu_ai_act}\n"
             f"[dim]Risk:[/dim] {finding.explanation}",
             title=f"#{index} {title}",
             subtitle=f"[dim]{subtitle}[/dim]",

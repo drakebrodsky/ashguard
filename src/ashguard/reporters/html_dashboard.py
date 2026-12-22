@@ -1,8 +1,9 @@
-"""Standalone, zero-external-dependency HTML security report for Ashguard.
+"""Standalone, zero-external-dependency HTML security & GRC report for Ashguard.
 
 Crafted with a crisp, restrained developer security aesthetic inspired by Linear,
 GitHub Dark Dimmed, and Snyk: flat dark surfaces (#0B0D10 / #12151A / #181C23),
 1px hairline borders (#26292E), tabular numerals, strict semantic severity accents,
+multi-framework GRC control crosswalks, risk exception register, git provenance,
 IDE-style line-highlighted code snippets, and one-click copyable remediation diffs.
 """
 
@@ -78,13 +79,8 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
       min-height: 100vh;
     }
 
-    .tabular {
-      font-variant-numeric: tabular-nums;
-    }
-
-    .mono {
-      font-family: var(--font-mono);
-    }
+    .tabular { font-variant-numeric: tabular-nums; }
+    .mono { font-family: var(--font-mono); }
 
     /* Sticky Top Header Bar */
     .topbar {
@@ -163,20 +159,20 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      max-width: 360px;
+      max-width: 340px;
     }
 
     .topbar-right {
       display: flex;
       align-items: center;
-      gap: 14px;
+      gap: 12px;
       flex-shrink: 0;
     }
 
     .meta-inline {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       font-size: 12px;
       color: var(--text-muted);
       font-family: var(--font-mono);
@@ -186,6 +182,16 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
     .meta-inline strong {
       color: var(--text-secondary);
       font-weight: 500;
+    }
+
+    .commit-pill {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+      background-color: var(--bg-page);
+      border: 1px solid var(--border);
+      padding: 1px 6px;
+      border-radius: 4px;
     }
 
     .score-pill {
@@ -238,7 +244,7 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
       display: grid;
       grid-template-columns: 1.05fr 1fr;
       gap: 14px;
-      margin-bottom: 18px;
+      margin-bottom: 16px;
     }
 
     .panel {
@@ -366,9 +372,7 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
       vertical-align: middle;
     }
 
-    .owasp-cat {
-      color: var(--text-secondary);
-    }
+    .owasp-cat { color: var(--text-secondary); }
 
     .owasp-cat-code {
       font-family: var(--font-mono);
@@ -408,6 +412,7 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
       align-items: center;
       justify-content: space-between;
       gap: 10px;
+      flex-wrap: wrap;
       padding: 9px 16px;
       border-top: 1px solid var(--border-subtle);
       background-color: var(--bg-code);
@@ -427,6 +432,7 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
       display: flex;
       flex-wrap: wrap;
       gap: 6px;
+      align-items: center;
     }
 
     .stack-tag {
@@ -438,6 +444,47 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
       padding: 1px 7px;
       border-radius: 4px;
     }
+
+    .model-tag {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-primary);
+      background-color: var(--bg-surface);
+      border: 1px solid #374151;
+      padding: 1px 7px;
+      border-radius: 4px;
+    }
+
+    /* Exceptions Register */
+    .exceptions-panel {
+      margin-bottom: 16px;
+    }
+
+    .exc-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+
+    .exc-table th {
+      text-align: left;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-muted);
+      padding: 7px 14px;
+      border-bottom: 1px solid var(--border-subtle);
+      background-color: var(--bg-code);
+    }
+
+    .exc-table td {
+      padding: 8px 14px;
+      border-bottom: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+      vertical-align: top;
+    }
+
+    .exc-table tr:last-child td { border-bottom: none; }
 
     /* Filter Toolbar */
     .toolbar {
@@ -494,9 +541,7 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
       color: var(--text-muted);
     }
 
-    .tab-btn.active .tab-count {
-      color: var(--text-secondary);
-    }
+    .tab-btn.active .tab-count { color: var(--text-secondary); }
 
     .dot-crit { color: var(--crit-text); }
     .dot-high { color: var(--high-text); }
@@ -524,18 +569,13 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
       font-family: var(--font-mono);
       font-size: 12px;
       padding: 5px 10px;
-      width: 240px;
+      width: 260px;
       outline: none;
       transition: border-color 0.12s ease;
     }
 
-    .search-input::placeholder {
-      color: var(--text-muted);
-    }
-
-    .search-input:focus {
-      border-color: #4B5563;
-    }
+    .search-input::placeholder { color: var(--text-muted); }
+    .search-input:focus { border-color: #4B5563; }
 
     /* Findings List */
     .findings-list {
@@ -592,10 +632,7 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
       color: var(--text-primary);
     }
 
-    .mid-dot {
-      color: #4B5563;
-      user-select: none;
-    }
+    .mid-dot { color: #4B5563; user-select: none; }
 
     .finding-title {
       font-size: 13px;
@@ -607,13 +644,14 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
     .finding-right {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
       flex-shrink: 0;
+      flex-wrap: wrap;
     }
 
     .meta-tag {
       font-family: var(--font-mono);
-      font-size: 11px;
+      font-size: 10.5px;
       color: var(--text-muted);
       padding: 1px 6px;
       border-radius: 4px;
@@ -633,14 +671,21 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
     }
 
     .finding-body {
-      padding: 12px 14px 14px;
+      padding: 11px 14px 14px;
     }
 
     .finding-explanation {
       font-size: 12.5px;
       color: var(--text-secondary);
-      margin-bottom: 12px;
+      margin-bottom: 10px;
       line-height: 1.5;
+    }
+
+    .crosswalk-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 11px;
     }
 
     /* Side-by-side Code & Diff Grid */
@@ -707,15 +752,8 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
       display: block;
     }
 
-    .ide-table tbody {
-      display: table;
-      width: 100%;
-    }
-
-    .ide-line td {
-      padding: 1px 10px;
-      white-space: pre;
-    }
+    .ide-table tbody { display: table; width: 100%; }
+    .ide-line td { padding: 1px 10px; white-space: pre; }
 
     .ide-gutter {
       width: 42px;
@@ -728,23 +766,10 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
       padding-left: 8px !important;
     }
 
-    .ide-code {
-      color: #D1D5DB;
-      padding-left: 10px !important;
-    }
-
-    .ide-line.is-offending {
-      background-color: #EF444414;
-    }
-
-    .ide-line.is-offending .ide-gutter {
-      color: var(--crit-text);
-      box-shadow: inset 2px 0 0 var(--crit-text);
-    }
-
-    .ide-line.is-offending .ide-code {
-      color: var(--text-primary);
-    }
+    .ide-code { color: #D1D5DB; padding-left: 10px !important; }
+    .ide-line.is-offending { background-color: #EF444414; }
+    .ide-line.is-offending .ide-gutter { color: var(--crit-text); box-shadow: inset 2px 0 0 var(--crit-text); }
+    .ide-line.is-offending .ide-code { color: var(--text-primary); }
 
     /* Diff Pre */
     .diff-block {
@@ -757,21 +782,9 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
       color: var(--text-secondary);
     }
 
-    .diff-line {
-      display: block;
-      padding: 0 10px;
-      white-space: pre;
-    }
-
-    .diff-del {
-      color: var(--crit-text);
-      background-color: #EF444414;
-    }
-
-    .diff-add {
-      color: var(--pass-text);
-      background-color: #10B98114;
-    }
+    .diff-line { display: block; padding: 0 10px; white-space: pre; }
+    .diff-del { color: var(--crit-text); background-color: #EF444414; }
+    .diff-add { color: var(--pass-text); background-color: #10B98114; }
 
     /* Empty / Zero-Match State */
     .empty-box {
@@ -790,10 +803,7 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
       margin-bottom: 4px;
     }
 
-    .empty-desc {
-      font-size: 12.5px;
-      color: var(--text-muted);
-    }
+    .empty-desc { font-size: 12.5px; color: var(--text-muted); }
 
     .footer {
       margin-top: 28px;
@@ -811,12 +821,8 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
 
     @media (max-width: 920px) {
       .summary-grid,
-      .code-grid {
-        grid-template-columns: 1fr;
-      }
-      .search-input {
-        width: 180px;
-      }
+      .code-grid { grid-template-columns: 1fr; }
+      .search-input { width: 180px; }
     }
   </style>
 </head>
@@ -834,6 +840,9 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
 
       <div class="topbar-right">
         <div class="meta-inline">
+          {% if report.provenance.is_available %}
+          <span class="commit-pill" title="Git commit provenance">{{ report.provenance.branch }}@{{ report.provenance.commit_short }}{% if report.provenance.is_dirty %}*{% endif %}</span>
+          {% endif %}
           <span><strong>{{ report.scanned_files }}</strong> file{{ '' if report.scanned_files == 1 else 's' }}</span>
           <span class="sep">·</span>
           <span>{{ report.timestamp }}</span>
@@ -883,7 +892,7 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
         <div>
           <div class="panel-header">
             <h2 class="panel-title">OWASP LLM Top 10 Breakdown</h2>
-            <span class="panel-meta">{{ report.findings | length }} total finding{{ '' if (report.findings | length) == 1 else 's' }}</span>
+            <span class="panel-meta">{{ report.findings | length }} open{% if report.accepted_findings %} · {{ report.accepted_findings | length }} accepted{% endif %}</span>
           </div>
           <div class="panel-body" style="padding-top: 6px; padding-bottom: 8px;">
             <table class="owasp-table">
@@ -916,19 +925,84 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
         </div>
 
         <div class="stack-footer">
-          <span class="stack-label">Detected Stack</span>
+          <span class="stack-label">Stack &amp; Models</span>
           <div class="stack-tags">
+            {% for m in report.detected_models %}
+            <span class="model-tag" title="Detected model ID">{{ m }}</span>
+            {% endfor %}
             {% if stack_items %}
               {% for item in stack_items %}
               <span class="stack-tag">{{ item }}</span>
               {% endfor %}
-            {% else %}
+            {% elif not report.detected_models %}
               <span class="stack-tag">none detected</span>
             {% endif %}
           </div>
         </div>
       </div>
     </section>
+
+    {% if report.expired_exceptions %}
+    <section class="panel exceptions-panel" style="border-color: var(--crit-border);">
+      <div class="panel-header">
+        <h2 class="panel-title" style="color: var(--crit-text);">Expired Risk Exceptions</h2>
+        <span class="panel-meta">{{ report.expired_exceptions | length }} expired — CI gate blocked</span>
+      </div>
+      <table class="exc-table">
+        <thead>
+          <tr>
+            <th>Rule ID</th>
+            <th>File Pattern</th>
+            <th>Owner</th>
+            <th>Approver</th>
+            <th>Expired On</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for e in report.expired_exceptions %}
+          <tr>
+            <td class="mono" style="color: var(--crit-text);">{{ e.rule_id }}</td>
+            <td class="mono">{{ e.file_path }}</td>
+            <td>{{ e.owner }}</td>
+            <td>{{ e.approver }}</td>
+            <td class="mono tabular" style="color: var(--crit-text);">{{ e.expires_on }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+    {% endif %}
+
+    {% if report.accepted_findings %}
+    <section class="panel exceptions-panel">
+      <div class="panel-header">
+        <h2 class="panel-title">Approved Risk Exceptions Register</h2>
+        <span class="panel-meta">{{ report.accepted_findings | length }} active time-bound waiver{{ '' if (report.accepted_findings | length) == 1 else 's' }}</span>
+      </div>
+      <table class="exc-table">
+        <thead>
+          <tr>
+            <th>Rule ID</th>
+            <th>Location</th>
+            <th>Approver</th>
+            <th>Compensating Control</th>
+            <th>Expires</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for a in report.accepted_findings %}
+          <tr>
+            <td class="mono" style="color: var(--text-primary);">{{ a.finding.rule_id }}</td>
+            <td class="mono">{{ a.finding.file_path }}:{{ a.finding.line_number }}</td>
+            <td>{{ a.approver }}</td>
+            <td>{{ a.compensating_control }}</td>
+            <td class="mono tabular" style="color: var(--pass-text);">{{ a.expires_on }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+    {% endif %}
 
     <!-- Interactive Filter Toolbar -->
     <section class="toolbar">
@@ -956,7 +1030,7 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
           id="search-box"
           class="search-input"
           type="search"
-          placeholder="Filter rule, file, OWASP, NIST..."
+          placeholder="Filter rule, file, NIST, ISO, SOC2..."
           aria-label="Filter findings"
         />
       </div>
@@ -967,10 +1041,11 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
       {% if finding_views %}
         {% for item in finding_views %}
         {% set f = item.finding %}
+        {% set c = f.controls %}
         <article
           class="finding-card"
           data-severity="{{ f.severity.value }}"
-          data-search="{{ (f.rule_id ~ ' ' ~ f.title ~ ' ' ~ f.owasp_category ~ ' ' ~ f.nist_rmf_function.value ~ ' ' ~ f.file_path ~ ' ' ~ f.explanation) | lower }}"
+          data-search="{{ (f.rule_id ~ ' ' ~ f.title ~ ' ' ~ f.owasp_category ~ ' ' ~ c.nist_ai_rmf ~ ' ' ~ c.nist_ai_600_1 ~ ' ' ~ c.iso_42001 ~ ' ' ~ c.eu_ai_act ~ ' ' ~ c.soc2 ~ ' ' ~ c.mitre_atlas ~ ' ' ~ f.file_path ~ ' ' ~ f.explanation) | lower }}"
         >
           <div class="finding-header">
             <div class="finding-left">
@@ -981,13 +1056,21 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
             </div>
             <div class="finding-right">
               <span class="meta-tag">{{ f.owasp_category.split(':')[0] }}</span>
-              <span class="meta-tag">NIST {{ f.nist_rmf_function.value }}</span>
+              <span class="meta-tag">NIST {{ c.nist_ai_rmf }}</span>
               <span class="loc-badge">{{ f.file_path }}:{{ f.line_number }}</span>
             </div>
           </div>
 
           <div class="finding-body">
             <p class="finding-explanation">{{ f.explanation }}</p>
+
+            <div class="crosswalk-strip">
+              <span class="meta-tag">600-1 {{ c.nist_ai_600_1 }}</span>
+              <span class="meta-tag">ISO 42001 {{ c.iso_42001 }}</span>
+              <span class="meta-tag">EU AI Act {{ c.eu_ai_act }}</span>
+              <span class="meta-tag">SOC 2 {{ c.soc2 }}</span>
+              <span class="meta-tag">ATLAS {{ c.mitre_atlas }}</span>
+            </div>
 
             <div class="code-grid">
               <!-- IDE Source Snippet -->
@@ -1023,7 +1106,7 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
       {% else %}
         <div class="empty-box">
           <div class="empty-title">All static security checks passed</div>
-          <p class="empty-desc">Zero OWASP LLM Top 10 or AI supply-chain findings detected (Readiness Score 100/100).</p>
+          <p class="empty-desc">Zero open OWASP LLM Top 10 or AI supply-chain findings detected (Readiness Score 100/100).</p>
         </div>
       {% endif %}
     </section>
@@ -1034,8 +1117,8 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
     </div>
 
     <footer class="footer">
-      <span>ashguard v{{ report.tool_version }} · deterministic offline AST &amp; regex static audit</span>
-      <span>zero external API calls · zero external assets</span>
+      <span>ashguard v{{ report.tool_version }} · deterministic offline AST &amp; regex audit</span>
+      <span class="tabular">sha256:{{ report.evidence_sha256[:16] }} · zero external API calls</span>
     </footer>
   </main>
 
