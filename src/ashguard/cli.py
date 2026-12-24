@@ -15,6 +15,7 @@ from ashguard.config import SAMPLE_CONFIG_TEMPLATE, load_config
 from ashguard.models import Severity
 from ashguard.reporters.html_dashboard import write_html_report
 from ashguard.reporters.nist_card import write_governance_card
+from ashguard.reporters.sarif_reporter import write_sarif_report
 from ashguard.reporters.terminal import render_terminal_report
 from ashguard.scanner import scan_path
 
@@ -81,6 +82,7 @@ class OutputFormat(str, Enum):
     terminal = "terminal"
     html = "html"
     json = "json"
+    sarif = "sarif"
     all = "all"
 
 
@@ -117,7 +119,7 @@ def scan(
         "--format",
         "-f",
         case_sensitive=False,
-        help="Output format: terminal, html, json, or all (terminal + HTML + JSON + NIST card).",
+        help="Output format: terminal, html, json, sarif, or all (terminal + HTML + JSON + SARIF + NIST card).",
     ),
     fail_on: Optional[str] = typer.Option(
         None,
@@ -160,7 +162,7 @@ def scan(
     effective_threshold = cli_threshold or loaded_config.effective_fail_on
     report = scan_path(path, config=loaded_config, exclude_tests=exclude_tests)
 
-    if format in (OutputFormat.html, OutputFormat.json, OutputFormat.all):
+    if format in (OutputFormat.html, OutputFormat.json, OutputFormat.sarif, OutputFormat.all):
         output_dir.mkdir(parents=True, exist_ok=True)
 
     written_artifacts: list[Path] = []
@@ -176,6 +178,10 @@ def scan(
         json_path = output_dir / "ashguard-report.json"
         json_path.write_text(report.to_json(), encoding="utf-8")
         written_artifacts.append(json_path)
+
+    if format in (OutputFormat.sarif, OutputFormat.all):
+        sarif_path = write_sarif_report(report, output_dir / "ashguard-report.sarif")
+        written_artifacts.append(sarif_path)
 
     if format == OutputFormat.all:
         card_path = write_governance_card(report, output_dir / "AI_GOVERNANCE_CARD.md")

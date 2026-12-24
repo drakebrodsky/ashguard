@@ -345,6 +345,7 @@ def test_cli_scan_fail_on_exit_codes_and_all_outputs(tmp_path: Path) -> None:
     assert res_fail.exit_code == 1
     assert (tmp_path / "ashguard-report.html").is_file()
     assert (tmp_path / "ashguard-report.json").is_file()
+    assert (tmp_path / "ashguard-report.sarif").is_file()
     assert (tmp_path / "AI_GOVERNANCE_CARD.md").is_file()
 
     data = json.loads((tmp_path / "ashguard-report.json").read_text(encoding="utf-8"))

@@ -11,4 +11,5 @@ venv/
 .ruff_cache/
 ashguard-report.html
 ashguard-report.json
+ashguard-report.sarif
 AI_GOVERNANCE_CARD.md

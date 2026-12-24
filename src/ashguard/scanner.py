@@ -224,6 +224,7 @@ def _is_scannable_text_file(path: Path) -> bool:
     if name_lower in {
         "ashguard-report.html",
         "ashguard-report.json",
+        "ashguard-report.sarif",
         "ai_governance_card.md",
         ".ashguard.toml",
     }:
