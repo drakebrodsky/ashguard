@@ -155,6 +155,28 @@ def render_terminal_report(report: AuditReport, console: Console | None = None) 
         )
     )
 
+    if report.policy_change.detected:
+        pc = report.policy_change
+        banner_color = "#EF4444" if pc.is_weakening else "#F59E0B"
+        banner_heading = (
+            "POLICY WEAKENED (.ashguard.toml) — MANDATORY CODEOWNERS REVIEW"
+            if pc.is_weakening
+            else "GOVERNANCE POLICY MODIFIED (.ashguard.toml)"
+        )
+        reason_lines = "\n".join(f"  - {r}" for r in pc.summary_reasons)
+        out.print(
+            Panel(
+                f"[bold {banner_color}]{banner_heading}[/bold {banner_color}]\n"
+                f"[dim]Base ref:[/dim] {pc.base_ref or 'HEAD'}   [dim]|   File:[/dim] {pc.config_rel_path}\n"
+                f"{reason_lines}\n"
+                "[dim]Ensure AppSec / Model Risk Management (CODEOWNERS) review before merging.[/dim]",
+                title=f"[bold {banner_color}]Strict Policy Diff Alert[/bold {banner_color}]",
+                border_style=banner_color,
+                box=box.ROUNDED,
+                padding=(0, 2),
+            )
+        )
+
     if report.expired_exceptions:
         exp_lines = "\n".join(
             f"  - {e['rule_id']} in {e['file_path']} (expired {e['expires_on']}, approver: {e['approver']})"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from enum import Enum
 from pathlib import Path
 from typing import Optional
@@ -12,7 +13,7 @@ from rich.panel import Panel
 
 from ashguard import __version__
 from ashguard.config import SAMPLE_CONFIG_TEMPLATE, load_config
-from ashguard.models import Severity
+from ashguard.models import AuditReport, Severity
 from ashguard.reporters.html_dashboard import write_html_report
 from ashguard.reporters.nist_card import write_governance_card
 from ashguard.reporters.sarif_reporter import write_sarif_report
@@ -28,6 +29,8 @@ app = typer.Typer(
 
 console = Console()
 
+DEFAULT_CODEOWNERS = "@org/appsec-team @org/model-risk-committee"
+
 GITHUB_WORKFLOW_TEMPLATE = """name: Ashguard AI Security & Governance Audit
 
 on:
@@ -40,6 +43,7 @@ on:
 permissions:
   contents: read
   pull-requests: write
+  security-events: write
 
 jobs:
   ashguard-audit:
@@ -49,6 +53,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -58,10 +64,11 @@ jobs:
       - name: Install Ashguard
         run: pip install ashguard
 
-      - name: Run Ashguard security scan & generate governance artifacts
+      - name: Run Ashguard security scan & policy-diff audit
         run: |
           ashguard scan . \\
             --format all \\
+            --strict-policy \\
             --output-dir ashguard-artifacts \\
             --fail-on high
 
@@ -73,6 +80,7 @@ jobs:
           path: |
             ashguard-artifacts/ashguard-report.html
             ashguard-artifacts/ashguard-report.json
+            ashguard-artifacts/ashguard-report.sarif
             ashguard-artifacts/AI_GOVERNANCE_CARD.md
           retention-days: 30
 """
@@ -84,6 +92,90 @@ class OutputFormat(str, Enum):
     json = "json"
     sarif = "sarif"
     all = "all"
+
+
+def _emit_github_step_summary(report: AuditReport) -> None:
+    """Write a prominent Markdown policy-diff warning to GITHUB_STEP_SUMMARY if in GitHub Actions."""
+    summary_path_str = os.environ.get("GITHUB_STEP_SUMMARY", "").strip()
+    if not summary_path_str or not report.policy_change.detected:
+        return
+
+    pc = report.policy_change
+    alert_kind = "CAUTION" if pc.is_weakening else "WARNING"
+    heading = (
+        "Governance Policy Weakened — Mandatory AppSec / MRM Review Required"
+        if pc.is_weakening
+        else "Governance Policy Modified (.ashguard.toml)"
+    )
+    bullet_lines = "\n".join(f"> - {reason}" for reason in pc.summary_reasons)
+    block = (
+        f"\n> [!{alert_kind}]\n"
+        f"> **{heading}**\n>\n"
+        f"> `.ashguard.toml` changed relative to `{pc.base_ref or 'HEAD'}`:\n"
+        f"{bullet_lines}\n>\n"
+        "> Verify CODEOWNERS approval before merging.\n"
+    )
+    try:
+        with Path(summary_path_str).open("a", encoding="utf-8") as fh:
+            fh.write(block)
+    except OSError:
+        pass
+
+
+def _upsert_codeowners(repo_root: Path, owners: str, force: bool = False) -> tuple[Path, str]:
+    """Create or safely append Ashguard policy ownership rules in `.github/CODEOWNERS`."""
+    github_dir = repo_root / ".github"
+    github_dir.mkdir(parents=True, exist_ok=True)
+    codeowners_file = github_dir / "CODEOWNERS"
+
+    policy_rule = f".ashguard.toml {owners}"
+    workflow_rule = f".github/workflows/ashguard.yml {owners}"
+    block = (
+        "# Ashguard AI Governance Policy Ownership (Segregation of Duties)\n"
+        "# Require AppSec & Model Risk Management approval for policy, exception, or CI gate edits.\n"
+        f"{policy_rule}\n"
+        f"{workflow_rule}\n"
+    )
+
+    if not codeowners_file.exists():
+        codeowners_file.write_text(block, encoding="utf-8")
+        return codeowners_file, "created"
+
+    existing = codeowners_file.read_text(encoding="utf-8")
+    existing_lines = [line.strip() for line in existing.splitlines() if line.strip() and not line.strip().startswith("#")]
+
+    has_policy_rule = any(line.startswith(".ashguard.toml") for line in existing_lines)
+    has_workflow_rule = any(line.startswith(".github/workflows/ashguard.yml") for line in existing_lines)
+
+    if has_policy_rule and has_workflow_rule and not force:
+        return codeowners_file, "unchanged"
+
+    lines_to_append: list[str] = []
+    if not has_policy_rule or force:
+        lines_to_append.append(policy_rule)
+    if not has_workflow_rule or force:
+        lines_to_append.append(workflow_rule)
+
+    if force:
+        # Remove prior Ashguard rule lines before appending refreshed rules
+        filtered = [
+            line
+            for line in existing.splitlines()
+            if not line.strip().startswith((".ashguard.toml", ".github/workflows/ashguard.yml"))
+        ]
+        prefix = "\n".join(filtered).rstrip()
+        new_content = f"{prefix}\n\n{block}" if prefix else block
+        codeowners_file.write_text(new_content, encoding="utf-8")
+        return codeowners_file, "updated"
+
+    separator = "\n\n" if existing.strip() else ""
+    append_block = (
+        f"{separator}# Ashguard AI Governance Policy Ownership (Segregation of Duties)\n"
+        + "\n".join(lines_to_append)
+        + "\n"
+    )
+    codeowners_file.write_text(existing.rstrip() + append_block, encoding="utf-8")
+    return codeowners_file, "appended"
 
 
 def _version_callback(value: bool) -> None:
@@ -143,6 +235,16 @@ def scan(
         "--exclude-tests",
         help="Exclude test directories and test/fixture files from production readiness scoring.",
     ),
+    strict_policy: bool = typer.Option(
+        False,
+        "--strict-policy",
+        help="Inspect Git diff for `.ashguard.toml` changes (risk-tier downgrades, new exceptions) and emit prominent PR warning banners.",
+    ),
+    policy_base_ref: Optional[str] = typer.Option(
+        None,
+        "--policy-base-ref",
+        help="Optional Git base ref (e.g. origin/main) for --strict-policy diffing (defaults to GITHUB_BASE_REF or HEAD).",
+    ),
 ) -> None:
     """Scan a repository or source file for OWASP LLM Top 10 & AI governance risks."""
     cli_threshold: Optional[Severity] = None
@@ -160,7 +262,13 @@ def scan(
         raise typer.Exit(code=2) from exc
 
     effective_threshold = cli_threshold or loaded_config.effective_fail_on
-    report = scan_path(path, config=loaded_config, exclude_tests=exclude_tests)
+    report = scan_path(
+        path,
+        config=loaded_config,
+        exclude_tests=exclude_tests,
+        strict_policy=strict_policy,
+        policy_base_ref=policy_base_ref,
+    )
 
     if format in (OutputFormat.html, OutputFormat.json, OutputFormat.sarif, OutputFormat.all):
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -186,6 +294,20 @@ def scan(
     if format == OutputFormat.all:
         card_path = write_governance_card(report, output_dir / "AI_GOVERNANCE_CARD.md")
         written_artifacts.append(card_path)
+
+    if strict_policy and report.policy_change.detected:
+        _emit_github_step_summary(report)
+        if format not in (OutputFormat.terminal, OutputFormat.all):
+            reasons = "\n".join(f"  - {r}" for r in report.policy_change.summary_reasons)
+            console.print(
+                Panel(
+                    f"[bold #EF4444]Governance Policy Modified (.ashguard.toml)[/bold #EF4444]\n"
+                    f"{reasons}\n"
+                    "[dim]Require CODEOWNERS (AppSec / MRM) review before merging.[/dim]",
+                    title="[bold #F59E0B]Strict Policy Alert[/bold #F59E0B]",
+                    border_style="#EF4444" if report.policy_change.is_weakening else "#F59E0B",
+                )
+            )
 
     if written_artifacts:
         lines = "\n".join(f"  [bold #F59E0B]>[/bold #F59E0B] {p}" for p in written_artifacts)
@@ -238,6 +360,16 @@ def card(
         "--exclude-tests",
         help="Exclude test directories and test/fixture files from governance evaluation.",
     ),
+    strict_policy: bool = typer.Option(
+        False,
+        "--strict-policy",
+        help="Detect `.ashguard.toml` changes vs Git base ref and include a policy-change alert banner.",
+    ),
+    policy_base_ref: Optional[str] = typer.Option(
+        None,
+        "--policy-base-ref",
+        help="Optional Git base ref for --strict-policy diffing.",
+    ),
 ) -> None:
     """Auto-generate a NIST AI RMF & multi-framework AI_GOVERNANCE_CARD.md for a repository."""
     try:
@@ -246,8 +378,17 @@ def card(
         console.print(f"[bold red]Config error:[/bold red] {exc}")
         raise typer.Exit(code=2) from exc
 
-    report = scan_path(path, config=loaded_config, exclude_tests=exclude_tests)
+    report = scan_path(
+        path,
+        config=loaded_config,
+        exclude_tests=exclude_tests,
+        strict_policy=strict_policy,
+        policy_base_ref=policy_base_ref,
+    )
     output_path = write_governance_card(report, output)
+    if strict_policy and report.policy_change.detected:
+        _emit_github_step_summary(report)
+
     console.print(
         Panel(
             f"[bold #10B981]Generated NIST AI RMF Governance Card[/bold #10B981]\n"
@@ -277,10 +418,20 @@ def init_ci(
         False,
         "--force",
         "-f",
-        help="Overwrite an existing .github/workflows/ashguard.yml file.",
+        help="Overwrite existing workflow and refresh CODEOWNERS entries.",
+    ),
+    codeowners: bool = typer.Option(
+        True,
+        "--codeowners/--no-codeowners",
+        help="Scaffold or append `.github/CODEOWNERS` rules protecting `.ashguard.toml` and CI workflow.",
+    ),
+    owners: str = typer.Option(
+        DEFAULT_CODEOWNERS,
+        "--owners",
+        help="Space-separated GitHub teams/users assigned in `.github/CODEOWNERS`.",
     ),
 ) -> None:
-    """Write a reusable GitHub Actions workflow (.github/workflows/ashguard.yml)."""
+    """Write a reusable GitHub Actions workflow and optional CODEOWNERS segregation-of-duties rules."""
     workflow_dir = path / ".github" / "workflows"
     workflow_file = workflow_dir / "ashguard.yml"
 
@@ -293,12 +444,27 @@ def init_ci(
 
     workflow_dir.mkdir(parents=True, exist_ok=True)
     workflow_file.write_text(GITHUB_WORKFLOW_TEMPLATE, encoding="utf-8")
+
+    codeowners_line = "  CODEOWNERS: [dim]skipped (--no-codeowners)[/dim]"
+    branch_protection_tip = ""
+    if codeowners:
+        co_path, co_action = _upsert_codeowners(path, owners=owners.strip() or DEFAULT_CODEOWNERS, force=force)
+        codeowners_line = f"  CODEOWNERS: [bold]{co_path}[/bold] ({co_action} -> [dim]{owners}[/dim])"
+        branch_protection_tip = (
+            "\n\n[bold #F59E0B]Segregation-of-Duties Next Step (Branch Protection):[/bold #F59E0B]\n"
+            "  In GitHub -> Settings -> Branches / Rulesets, enable\n"
+            "  [bold]\"Require review from Code Owners\"[/bold] on main/master so developers cannot\n"
+            "  self-approve `.ashguard.toml` risk-tier downgrades or `[[exceptions]]` waivers."
+        )
+
     console.print(
         Panel(
-            f"[bold #10B981]Created GitHub Actions workflow[/bold #10B981]\n"
-            f"  Path: [bold]{workflow_file}[/bold]\n"
-            f"  Triggers: push & pull_request on main/master + workflow_dispatch",
-            title="[bold #F59E0B]Ashguard CI Initialized[/bold #F59E0B]",
+            f"[bold #10B981]Created GitHub Actions workflow (--strict-policy enabled)[/bold #10B981]\n"
+            f"  Workflow:   [bold]{workflow_file}[/bold]\n"
+            f"{codeowners_line}\n"
+            f"  Triggers:   push & pull_request on main/master + workflow_dispatch"
+            f"{branch_protection_tip}",
+            title="[bold #F59E0B]Ashguard CI & Governance Initialized[/bold #F59E0B]",
             border_style="#10B981",
         )
     )

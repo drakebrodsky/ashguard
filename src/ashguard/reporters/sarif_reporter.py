@@ -273,6 +273,7 @@ def build_sarif_dict(report: AuditReport) -> dict[str, Any]:
             "complianceStatus": report.compliance_status,
             "evidenceSha256": report.evidence_sha256,
             "provenance": report.provenance.to_dict(),
+            "policyChange": report.policy_change.to_dict(),
             "detectedProviders": report.detected_providers,
             "detectedFrameworks": report.detected_frameworks,
             "detectedModels": report.detected_models,

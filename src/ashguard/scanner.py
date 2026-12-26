@@ -10,7 +10,7 @@ from pathlib import Path
 from ashguard import __version__
 from ashguard.config import AshguardConfig, load_config
 from ashguard.models import AcceptedFinding, AuditReport, Finding
-from ashguard.provenance import capture_git_provenance
+from ashguard.provenance import PolicyChangeAlert, capture_git_provenance, detect_policy_changes
 from ashguard.rules import (
     detect_ai_stack,
     extract_dependencies,
@@ -399,6 +399,8 @@ def scan_path(
     config_path: str | Path | None = None,
     exclude_tests: bool = False,
     as_of_date: date | None = None,
+    strict_policy: bool = False,
+    policy_base_ref: str | None = None,
 ) -> AuditReport:
     """Run all Ashguard static security rules, stack/model discovery, and policy checks."""
     target_path = Path(target)
@@ -467,6 +469,15 @@ def scan_path(
     )
 
     provenance = capture_git_provenance(resolved_target)
+    policy_change = (
+        detect_policy_changes(
+            resolved_target,
+            config_path=Path(active_config.config_path) if active_config.config_path else None,
+            base_ref=policy_base_ref,
+        )
+        if strict_policy
+        else PolicyChangeAlert()
+    )
 
     return AuditReport(
         target_path=str(target_path),
@@ -480,6 +491,7 @@ def scan_path(
         expired_exceptions=expired_exceptions,
         invalid_exceptions=invalid_exceptions,
         provenance=provenance,
+        policy_change=policy_change,
         policy_profile=active_config.to_dict(),
         tool_version=__version__,
     )

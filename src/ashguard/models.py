@@ -9,7 +9,7 @@ from enum import Enum
 from typing import Any
 
 from ashguard.crosswalk import ControlCrosswalk, get_crosswalk
-from ashguard.provenance import GitProvenance, compute_evidence_hash
+from ashguard.provenance import GitProvenance, PolicyChangeAlert, compute_evidence_hash
 
 
 class Severity(str, Enum):
@@ -126,6 +126,7 @@ class AuditReport:
     expired_exceptions: list[dict[str, str]] = field(default_factory=list)
     invalid_exceptions: list[dict[str, str]] = field(default_factory=list)
     provenance: GitProvenance = field(default_factory=GitProvenance)
+    policy_change: PolicyChangeAlert = field(default_factory=PolicyChangeAlert)
     policy_profile: dict[str, Any] = field(default_factory=dict)
     timestamp: str = field(
         default_factory=lambda: datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -227,6 +228,7 @@ class AuditReport:
             "compliance_status": self.compliance_status,
             "evidence_sha256": self.evidence_sha256,
             "provenance": self.provenance.to_dict(),
+            "policy_change": self.policy_change.to_dict(),
             "policy_profile": self.policy_profile,
             "severity_counts": self.severity_counts,
             "owasp_counts": self.owasp_counts,

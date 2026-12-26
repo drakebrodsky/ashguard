@@ -69,6 +69,17 @@ GOVERNANCE_CARD_TEMPLATE = Template(
     """# AI Governance & Model Risk Card{% if system.name %} — {{ system.name }}{% endif %}
 
 > Generated automatically by **Ashguard v{{ report.tool_version }}** aligned with **NIST AI RMF 1.0**, **NIST AI 600-1 (GenAI Profile)**, **ISO/IEC 42001**, **EU AI Act**, **SOC 2**, and **OWASP Top 10 for LLM Applications**.
+{% if report.policy_change.detected %}
+> [!{{ "CAUTION" if report.policy_change.is_weakening else "WARNING" }}]
+> **{{ "Governance Policy Weakened — Mandatory AppSec / MRM Review Required" if report.policy_change.is_weakening else "Governance Policy Modified (.ashguard.toml)" }}**
+>
+> `{{ report.policy_change.config_rel_path }}` was modified relative to `{{ report.policy_change.base_ref or "HEAD" }}`:
+{% for reason in report.policy_change.summary_reasons -%}
+> - {{ reason }}
+{% endfor -%}
+>
+> **Action Required:** Verify `.github/CODEOWNERS` approval from AppSec / Model Risk Management before merging.
+{% endif %}
 
 | Governance Attribute | Value |
 | :--- | :--- |

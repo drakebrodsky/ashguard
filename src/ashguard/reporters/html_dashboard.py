@@ -455,6 +455,56 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
       border-radius: 4px;
     }
 
+    /* Policy Change Banner */
+    .policy-banner {
+      padding: 12px 16px;
+      border-radius: var(--radius);
+      margin-bottom: 16px;
+      border: 1px solid var(--med-border);
+      background-color: var(--med-bg);
+    }
+
+    .policy-banner.is-weakening {
+      border-color: var(--crit-border);
+      background-color: var(--crit-bg);
+    }
+
+    .policy-banner-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 6px;
+    }
+
+    .policy-banner-title {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: var(--med-text);
+    }
+
+    .policy-banner.is-weakening .policy-banner-title {
+      color: var(--crit-text);
+    }
+
+    .policy-banner-list {
+      margin-left: 16px;
+      font-size: 12.5px;
+      color: var(--text-primary);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .policy-banner-note {
+      margin-top: 6px;
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+    }
+
     /* Exceptions Register */
     .exceptions-panel {
       margin-bottom: 16px;
@@ -856,6 +906,23 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
   </header>
 
   <main class="main">
+    {% if report.policy_change.detected %}
+    <section class="policy-banner{{ ' is-weakening' if report.policy_change.is_weakening else '' }}" role="alert">
+      <div class="policy-banner-head">
+        <span class="policy-banner-title">
+          {{ 'POLICY WEAKENED — Mandatory AppSec / MRM Review Required' if report.policy_change.is_weakening else 'Governance Policy Modified (.ashguard.toml)' }}
+        </span>
+        <span class="panel-meta">{{ report.policy_change.config_rel_path }} vs {{ report.policy_change.base_ref or 'HEAD' }}</span>
+      </div>
+      <ul class="policy-banner-list">
+        {% for reason in report.policy_change.summary_reasons %}
+        <li>{{ reason }}</li>
+        {% endfor %}
+      </ul>
+      <div class="policy-banner-note">Segregation of Duties: verify .github/CODEOWNERS approval before merging.</div>
+    </section>
+    {% endif %}
+
     <!-- 2-Column Summary Strip -->
     <section class="summary-grid">
       <!-- Left: NIST AI RMF 1.0 Posture -->
