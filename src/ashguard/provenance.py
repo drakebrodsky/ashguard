@@ -14,8 +14,6 @@ from typing import Any
 
 @dataclass(slots=True)
 class GitProvenance:
-    """Repository commit provenance captured offline for audit traceability."""
-
     commit_sha: str | None = None
     commit_short: str | None = None
     branch: str | None = None
@@ -31,8 +29,6 @@ class GitProvenance:
 
 @dataclass(slots=True)
 class PolicyChangeAlert:
-    """Segregation-of-duties alert when `.ashguard.toml` is modified in a PR or working tree."""
-
     detected: bool = False
     base_ref: str | None = None
     config_rel_path: str | None = None
@@ -126,8 +122,7 @@ def _parse_toml_safe(text: str | None) -> dict[str, Any]:
     if not text:
         return {}
     try:
-        parsed = tomllib.loads(text)
-        return parsed if isinstance(parsed, dict) else {}
+        return tomllib.loads(text)
     except tomllib.TOMLDecodeError:
         return {}
 
@@ -291,6 +286,5 @@ def capture_git_provenance(target: Path) -> GitProvenance:
 
 
 def compute_evidence_hash(payload: dict[str, Any]) -> str:
-    """Compute a deterministic SHA-256 integrity digest over canonical audit report data."""
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(canonical).hexdigest()

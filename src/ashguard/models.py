@@ -40,8 +40,6 @@ ATTESTATION_SCOPE: dict[str, Any] = {
 
 
 class Severity(str, Enum):
-    """Finding severity levels ordered from highest to lowest risk."""
-
     CRITICAL = "CRITICAL"
     HIGH = "HIGH"
     MEDIUM = "MEDIUM"
@@ -77,8 +75,6 @@ class Severity(str, Enum):
 
 
 class NistFunction(str, Enum):
-    """Core functions of the NIST AI Risk Management Framework (AI RMF 1.0)."""
-
     GOVERN = "GOVERN"
     MAP = "MAP"
     MEASURE = "MEASURE"
@@ -87,8 +83,6 @@ class NistFunction(str, Enum):
 
 @dataclass(slots=True)
 class Finding:
-    """A single static security or AI governance finding."""
-
     rule_id: str
     owasp_category: str
     nist_rmf_function: NistFunction
@@ -116,8 +110,6 @@ class Finding:
 
 @dataclass(slots=True)
 class AcceptedFinding:
-    """A finding suppressed under an active, time-bound GRC risk acceptance."""
-
     finding: Finding
     owner: str
     approver: str
@@ -140,8 +132,6 @@ class AcceptedFinding:
 
 @dataclass
 class AuditReport:
-    """Aggregated output of an Ashguard security & governance audit."""
-
     target_path: str
     scanned_files: int
     findings: list[Finding] = field(default_factory=list)
@@ -165,7 +155,6 @@ class AuditReport:
 
     @property
     def readiness_score(self) -> int:
-        """Weighted AI Governance Readiness Score from 0 (worst) to 100 (clean)."""
         penalty = sum(finding.severity.weight for finding in self.findings)
         return max(0, 100 - penalty)
 
@@ -216,7 +205,6 @@ class AuditReport:
 
     @property
     def nist_scores(self) -> dict[str, int]:
-        """Per-NIST AI RMF function score (0-100) for compliance bars."""
         penalties = {fn.value: 0 for fn in NistFunction}
         for finding in self.findings:
             penalties[finding.nist_rmf_function.value] += finding.severity.weight

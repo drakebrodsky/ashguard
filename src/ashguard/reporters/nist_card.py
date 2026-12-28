@@ -253,7 +253,6 @@ Complete and archive this attestation alongside release artifacts prior to produ
 
 
 def render_governance_card(report: AuditReport) -> str:
-    """Render the NIST AI RMF & multi-framework AI_GOVERNANCE_CARD.md Markdown content."""
     sys_meta = report.policy_profile.get("system", {})
     system = {
         "name": sys_meta.get("name", ""),
@@ -276,7 +275,6 @@ def render_governance_card(report: AuditReport) -> str:
 
 
 def write_governance_card(report: AuditReport, output_path: str | Path) -> Path:
-    """Write the rendered AI_GOVERNANCE_CARD.md to disk."""
     dest = Path(output_path)
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text(render_governance_card(report), encoding="utf-8")

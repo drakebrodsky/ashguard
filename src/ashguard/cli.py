@@ -95,7 +95,6 @@ class OutputFormat(str, Enum):
 
 
 def _emit_github_step_summary(report: AuditReport) -> None:
-    """Write a prominent Markdown policy-diff warning to GITHUB_STEP_SUMMARY if in GitHub Actions."""
     summary_path_str = os.environ.get("GITHUB_STEP_SUMMARY", "").strip()
     if not summary_path_str or not report.policy_change.detected:
         return
@@ -123,7 +122,6 @@ def _emit_github_step_summary(report: AuditReport) -> None:
 
 
 def _upsert_codeowners(repo_root: Path, owners: str, force: bool = False) -> tuple[Path, str]:
-    """Create or safely append Ashguard policy ownership rules in `.github/CODEOWNERS`."""
     github_dir = repo_root / ".github"
     github_dir.mkdir(parents=True, exist_ok=True)
     codeowners_file = github_dir / "CODEOWNERS"
@@ -150,14 +148,7 @@ def _upsert_codeowners(repo_root: Path, owners: str, force: bool = False) -> tup
     if has_policy_rule and has_workflow_rule and not force:
         return codeowners_file, "unchanged"
 
-    lines_to_append: list[str] = []
-    if not has_policy_rule or force:
-        lines_to_append.append(policy_rule)
-    if not has_workflow_rule or force:
-        lines_to_append.append(workflow_rule)
-
     if force:
-        # Remove prior Ashguard rule lines before appending refreshed rules
         filtered = [
             line
             for line in existing.splitlines()
@@ -167,6 +158,12 @@ def _upsert_codeowners(repo_root: Path, owners: str, force: bool = False) -> tup
         new_content = f"{prefix}\n\n{block}" if prefix else block
         codeowners_file.write_text(new_content, encoding="utf-8")
         return codeowners_file, "updated"
+
+    lines_to_append: list[str] = []
+    if not has_policy_rule:
+        lines_to_append.append(policy_rule)
+    if not has_workflow_rule:
+        lines_to_append.append(workflow_rule)
 
     separator = "\n\n" if existing.strip() else ""
     append_block = (

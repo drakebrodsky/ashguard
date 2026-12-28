@@ -1,11 +1,4 @@
-"""OWASP LLM Top 10 static analysis rules using Python AST and JS/TS regex analysis.
-
-Covers:
-- OWASP LLM01: Prompt Injection & Unsafe Prompt Construction
-- OWASP LLM02: Insecure Output Handling (eval/exec/subprocess/os.system/SQL/dangerouslySetInnerHTML)
-- OWASP LLM04 / LLM10: Unbounded Consumption (missing max_tokens / timeout guardrails)
-- OWASP LLM05: Excessive Agency (dangerous shell/code tools & shell=True)
-"""
+"""OWASP LLM Top 10 static rules (Python AST and JS/TS regex)."""
 
 from __future__ import annotations
 
@@ -81,7 +74,6 @@ STRUCTURAL_DELIMITER_RE = re.compile(
     re.IGNORECASE,
 )
 
-# JS/TS regex patterns
 JS_PROMPT_INJECTION_RE = re.compile(
     r"""(?:const|let|var)?\s*(?:prompt|systemPrompt|userPrompt|instruction|template|content)\s*[:=]\s*`[^`]*\$\{[^}]*(?:req\.(?:body|query|params)|userInput|userQuery|userMessage|rawInput)[^}]*\}[^`]*`""",
     re.IGNORECASE,
@@ -116,14 +108,12 @@ JS_TIMEOUT_RE = re.compile(r"\b(?:timeout|abortSignal|signal)\b")
 
 
 def _extract_snippet(lines: list[str], line_number: int, radius: int = 1) -> str:
-    """Return a compact, 1-indexed code snippet around line_number."""
     start = max(1, line_number - radius)
     end = min(len(lines), line_number + radius)
     return "\n".join(f"{idx:>4} | {lines[idx - 1]}" for idx in range(start, end + 1))
 
 
 def _get_dotted_name(node: ast.AST) -> str:
-    """Resolve `a.b.c` from an AST Attribute/Name chain."""
     if isinstance(node, ast.Name):
         return node.id
     if isinstance(node, ast.Attribute):
@@ -144,7 +134,6 @@ def _is_sanitizer_call(node: ast.AST) -> bool:
 
 
 def _node_is_untrusted_source(node: ast.AST, tainted_vars: set[str]) -> bool:
-    """Return True if an AST expression directly reads untrusted user input."""
     if _is_sanitizer_call(node):
         return False
 
@@ -158,13 +147,10 @@ def _node_is_untrusted_source(node: ast.AST, tainted_vars: set[str]) -> bool:
     if isinstance(node, ast.Name) and any(k in node.id.lower() for k in UNTRUSTED_INPUT_NAMES):
         return True
 
-    # Check nested expressions (e.g., request.json["prompt"], request.args.get("q"))
     if isinstance(node, (ast.Subscript, ast.Attribute)):
         return _node_is_untrusted_source(node.value, tainted_vars)
 
     if isinstance(node, ast.Call):
-        if _is_sanitizer_call(node):
-            return False
         fn_name = _get_dotted_name(node.func).lower()
         if fn_name in ("input",) or fn_name.startswith(("request.", "flask.request.", "req.")):
             return True
@@ -175,22 +161,12 @@ def _node_is_untrusted_source(node: ast.AST, tainted_vars: set[str]) -> bool:
 
 
 def _node_references_llm_output(node: ast.AST, llm_vars: set[str]) -> bool:
-    """Return True if an AST expression references an LLM response or tool output."""
     if isinstance(node, ast.Name):
         lower = node.id.lower()
         return node.id in llm_vars or any(k in lower for k in LLM_RESPONSE_KEYWORDS)
 
     if isinstance(node, (ast.Attribute, ast.Subscript)):
-        if _node_references_llm_output(node.value, llm_vars):
-            return True
-        if isinstance(node, ast.Attribute) and node.attr.lower() in (
-            "content",
-            "text",
-            "choices",
-            "output_text",
-            "message",
-        ):
-            return _node_references_llm_output(node.value, llm_vars)
+        return _node_references_llm_output(node.value, llm_vars)
 
     if isinstance(node, ast.JoinedStr):
         return any(
@@ -253,8 +229,6 @@ def _has_structural_delimiters(static_text: str) -> bool:
 
 
 class _PythonOwaspVisitor(ast.NodeVisitor):
-    """AST visitor detecting OWASP LLM Top 10 anti-patterns in Python modules."""
-
     def __init__(self, relative_path: str, lines: list[str]) -> None:
         self.relative_path = relative_path
         self.lines = lines
@@ -262,7 +236,6 @@ class _PythonOwaspVisitor(ast.NodeVisitor):
         self.tainted_vars: set[str] = set()
         self.llm_vars: set[str] = set()
         self.clients_with_timeout: set[str] = set()
-        self.client_vars: set[str] = set()
 
     def _add(
         self,
@@ -327,16 +300,13 @@ class _PythonOwaspVisitor(ast.NodeVisitor):
         }
 
     def visit_Assign(self, node: ast.Assign) -> None:
-        # Track tainted variables, LLM response variables, and client timeout configuration
         target_names = [t.id for t in node.targets if isinstance(t, ast.Name)]
 
         if isinstance(node.value, ast.Call):
             if self._is_client_constructor(node.value):
                 kw_names = {kw.arg for kw in node.value.keywords if kw.arg}
-                for name in target_names:
-                    self.client_vars.add(name)
-                    if kw_names & {"timeout", "request_timeout", "http_options"}:
-                        self.clients_with_timeout.add(name)
+                if kw_names & {"timeout", "request_timeout", "http_options"}:
+                    self.clients_with_timeout.update(target_names)
 
             is_llm, _ = self._is_llm_call(node.value)
             if is_llm:
@@ -348,7 +318,6 @@ class _PythonOwaspVisitor(ast.NodeVisitor):
         if _node_references_llm_output(node.value, self.llm_vars):
             self.llm_vars.update(target_names)
 
-        # Check prompt construction assigned to variables (LLM01)
         for name in target_names:
             self._check_prompt_expression(node.value, target_name=name, line_number=node.lineno)
 
@@ -367,7 +336,6 @@ class _PythonOwaspVisitor(ast.NodeVisitor):
     def _check_prompt_expression(
         self, expr: ast.AST, *, target_name: str, line_number: int
     ) -> None:
-        # 1) f-strings (JoinedStr)
         if isinstance(expr, ast.JoinedStr):
             static_parts = [
                 part.value for part in expr.values if isinstance(part, ast.Constant) and isinstance(part.value, str)
@@ -402,7 +370,6 @@ class _PythonOwaspVisitor(ast.NodeVisitor):
                     )
                     return
 
-        # 2) str.format(...)
         if (
             isinstance(expr, ast.Call)
             and isinstance(expr.func, ast.Attribute)
@@ -433,7 +400,6 @@ class _PythonOwaspVisitor(ast.NodeVisitor):
                 )
                 return
 
-        # 3) String concatenation: "You are..." + user_input
         if isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.Add):
             static_parts = []
             if isinstance(expr.left, ast.Constant) and isinstance(expr.left.value, str):
@@ -469,16 +435,10 @@ class _PythonOwaspVisitor(ast.NodeVisitor):
         fn_name = _get_dotted_name(node.func)
         fn_lower = fn_name.lower()
 
-        # Check LLM02: Insecure Output Handling (eval / exec / subprocess / os.system / SQL)
         self._check_insecure_output_handling(node, fn_name, fn_lower)
-
-        # Check LLM05: Excessive Agency (dangerous agent tools / allow_dangerous_code)
-        self._check_excessive_agency(node, fn_name, fn_lower)
-
-        # Check LLM04 & LLM10: Unbounded consumption (missing max_tokens / timeout)
+        self._check_excessive_agency(node, fn_name)
         self._check_unbounded_consumption(node)
 
-        # Check inline prompt injection inside LLM call keyword args (e.g. messages=[{"content": f"..."}])
         is_llm, _ = self._is_llm_call(node)
         if is_llm:
             for kw in node.keywords:
@@ -486,7 +446,7 @@ class _PythonOwaspVisitor(ast.NodeVisitor):
                     for child in ast.walk(kw.value):
                         if isinstance(child, ast.JoinedStr):
                             self._check_prompt_expression(
-                                child, target_name="prompt", line_number=getattr(child, "lineno", node.lineno)
+                                child, target_name="prompt", line_number=child.lineno
                             )
 
         self.generic_visit(node)
@@ -494,14 +454,12 @@ class _PythonOwaspVisitor(ast.NodeVisitor):
     def _check_insecure_output_handling(
         self, node: ast.Call, fn_name: str, fn_lower: str
     ) -> None:
-        # Explicitly ignore ast.literal_eval (safe parser, false-positive guard)
+        # ast.literal_eval is a safe literal parser, not arbitrary code execution
         if fn_lower.endswith("literal_eval"):
             return
 
-        # 1) eval() / exec()
         if fn_lower in ("eval", "exec", "builtins.eval", "builtins.exec"):
             first_arg = node.args[0] if node.args else None
-            # Flag any eval/exec on LLM output or dynamic non-constant expression
             if first_arg is not None and (
                 _node_references_llm_output(first_arg, self.llm_vars)
                 or not isinstance(first_arg, ast.Constant)
@@ -527,7 +485,6 @@ class _PythonOwaspVisitor(ast.NodeVisitor):
                 )
             return
 
-        # 2) os.system() / os.popen()
         if fn_lower in ("os.system", "os.popen"):
             self._add(
                 rule_id="ASH-LLM02-002",
@@ -549,7 +506,6 @@ class _PythonOwaspVisitor(ast.NodeVisitor):
             )
             return
 
-        # 3) subprocess.run / Popen / call / check_output with LLM output or shell=True
         if fn_lower in (
             "subprocess.run",
             "subprocess.popen",
@@ -586,7 +542,6 @@ class _PythonOwaspVisitor(ast.NodeVisitor):
                 )
             return
 
-        # 4) Raw SQL string formatting passed into cursor.execute(...)
         if fn_lower.endswith(".execute") and node.args:
             sql_arg = node.args[0]
             is_dynamic_sql = isinstance(sql_arg, ast.JoinedStr) or (
@@ -597,7 +552,7 @@ class _PythonOwaspVisitor(ast.NodeVisitor):
                 and sql_arg.func.attr == "format"
             ) or _node_references_llm_output(sql_arg, self.llm_vars)
 
-            if is_dynamic_sql and not isinstance(sql_arg, ast.Constant):
+            if is_dynamic_sql:
                 self._add(
                     rule_id="ASH-LLM02-004",
                     title="Unsanitized Dynamic SQL Execution (Potential SQL Injection)",
@@ -615,8 +570,7 @@ class _PythonOwaspVisitor(ast.NodeVisitor):
                     ),
                 )
 
-    def _check_excessive_agency(self, node: ast.Call, fn_name: str, fn_lower: str) -> None:
-        # Dangerous LangChain / agent flags
+    def _check_excessive_agency(self, node: ast.Call, fn_name: str) -> None:
         for kw in node.keywords:
             if kw.arg in ("allow_dangerous_code", "allow_dangerous_deserialization", "allow_dangerous_requests"):
                 if isinstance(kw.value, ast.Constant) and kw.value.value is True:
@@ -639,7 +593,6 @@ class _PythonOwaspVisitor(ast.NodeVisitor):
                     )
                     return
 
-        # Dangerous unrestricted REPL / Shell tools
         base_name = fn_name.split(".")[-1]
         if base_name in ("PythonREPLTool", "ShellTool", "BashProcess", "PythonAstREPLTool"):
             self._add(
@@ -667,7 +620,6 @@ class _PythonOwaspVisitor(ast.NodeVisitor):
 
         kw_names = {kw.arg for kw in node.keywords if kw.arg}
 
-        # Check token limit guardrail
         token_limit_keys = {
             "max_tokens",
             "max_output_tokens",
@@ -700,7 +652,6 @@ class _PythonOwaspVisitor(ast.NodeVisitor):
                 ),
             )
 
-        # Check timeout guardrail (either on the call itself or on the instantiated client)
         timeout_keys = {"timeout", "request_timeout", "http_options"}
         root_client = _get_dotted_name(node.func).split(".")[0]
         has_client_timeout = root_client in self.clients_with_timeout
@@ -745,7 +696,6 @@ def _scan_js_ts(content: str, relative_path: str) -> list[Finding]:
         if stripped.startswith("//") or stripped.startswith("*"):
             continue
 
-        # LLM01: Prompt Injection in template literals
         if JS_PROMPT_INJECTION_RE.search(line) and not STRUCTURAL_DELIMITER_RE.search(line):
             if not any(s in line.lower() for s in SANITIZER_KEYWORDS):
                 findings.append(
@@ -770,7 +720,6 @@ def _scan_js_ts(content: str, relative_path: str) -> list[Finding]:
                     )
                 )
 
-        # LLM02: eval / new Function on LLM output
         if JS_EVAL_OUTPUT_RE.search(line):
             findings.append(
                 Finding(
@@ -793,7 +742,6 @@ def _scan_js_ts(content: str, relative_path: str) -> list[Finding]:
                 )
             )
 
-        # LLM02: dangerouslySetInnerHTML with LLM response
         if JS_DANGEROUS_HTML_RE.search(line):
             findings.append(
                 Finding(
@@ -817,7 +765,6 @@ def _scan_js_ts(content: str, relative_path: str) -> list[Finding]:
                 )
             )
 
-        # LLM02 / LLM05: child_process exec/spawn with LLM output
         if JS_EXEC_OUTPUT_RE.search(line):
             findings.append(
                 Finding(
@@ -841,7 +788,6 @@ def _scan_js_ts(content: str, relative_path: str) -> list[Finding]:
                 )
             )
 
-        # LLM02: Raw SQL template literal
         if JS_RAW_SQL_RE.search(line):
             findings.append(
                 Finding(
@@ -863,7 +809,6 @@ def _scan_js_ts(content: str, relative_path: str) -> list[Finding]:
                 )
             )
 
-        # LLM04 / LLM10: JS/TS LLM call missing max_tokens / timeout
         if JS_LLM_CALL_RE.search(line):
             window = "\n".join(lines[idx - 1 : min(len(lines), idx + 12)])
             if not JS_TOKEN_LIMIT_RE.search(window):

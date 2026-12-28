@@ -1,10 +1,4 @@
-"""OWASP LLM06: Sensitive Information Disclosure rules.
-
-Detects:
-- Hardcoded AI provider API keys (OpenAI, Anthropic, Google AI, Hugging Face, Groq)
-- Logging of raw prompts, system prompts, or LLM completions (Python AST & JS/TS regex)
-- Embedded secrets/credentials inside system prompt templates
-"""
+"""OWASP LLM06 rules: hardcoded AI keys, prompt-embedded secrets, and raw LLM payload logging."""
 
 from __future__ import annotations
 
@@ -182,14 +176,11 @@ def _get_dotted_name(node: ast.AST) -> str:
 
 
 def _arg_logs_raw_llm_payload(arg: ast.AST) -> bool:
-    """Return True if a logging argument exposes raw prompts or completions (ignoring safe metadata)."""
-    # Safe: len(prompt), type(response)
     if isinstance(arg, ast.Call):
         fn = _get_dotted_name(arg.func).lower()
         if fn in ("len", "type", "bool", "hash", "redact", "mask_pii", "sanitize"):
             return False
 
-    # Safe: response.usage, response.id, response.model
     if isinstance(arg, ast.Attribute) and arg.attr.lower() in SAFE_LOG_ATTRS:
         return False
 

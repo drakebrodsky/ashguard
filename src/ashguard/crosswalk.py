@@ -1,13 +1,4 @@
-"""Multi-framework GRC control crosswalks for Ashguard rules.
-
-Maps every deterministic Ashguard rule to authoritative control IDs across:
-- NIST AI RMF 1.0 (subcategories)
-- NIST AI 600-1 (Generative AI Profile)
-- ISO/IEC 42001:2023 (Annex A)
-- EU AI Act (key compliance articles)
-- SOC 2 Trust Services Criteria
-- MITRE ATLAS (adversarial ML techniques)
-"""
+"""GRC and threat-framework control crosswalks for Ashguard rules."""
 
 from __future__ import annotations
 
@@ -16,8 +7,6 @@ from dataclasses import asdict, dataclass
 
 @dataclass(frozen=True, slots=True)
 class ControlCrosswalk:
-    """Authoritative GRC & threat framework control identifiers for a finding."""
-
     nist_ai_rmf: str
     nist_ai_600_1: str
     iso_42001: str
@@ -178,5 +167,4 @@ RULE_CROSSWALKS: dict[str, ControlCrosswalk] = {
 
 
 def get_crosswalk(rule_id: str) -> ControlCrosswalk:
-    """Return the multi-framework control crosswalk for a given Ashguard rule ID."""
     return RULE_CROSSWALKS.get(rule_id, DEFAULT_CROSSWALK)

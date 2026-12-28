@@ -1,11 +1,4 @@
-"""Standalone, zero-external-dependency HTML security & GRC report for Ashguard.
-
-Crafted with a crisp, restrained developer security aesthetic inspired by Linear,
-GitHub Dark Dimmed, and Snyk: flat dark surfaces (#0B0D10 / #12151A / #181C23),
-1px hairline borders (#26292E), tabular numerals, strict semantic severity accents,
-multi-framework GRC control crosswalks, risk exception register, git provenance,
-IDE-style line-highlighted code snippets, and one-click copyable remediation diffs.
-"""
+"""Standalone, zero-external-dependency HTML security and governance report."""
 
 from __future__ import annotations
 
@@ -82,7 +75,6 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
     .tabular { font-variant-numeric: tabular-nums; }
     .mono { font-family: var(--font-mono); }
 
-    /* Sticky Top Header Bar */
     .topbar {
       position: sticky;
       top: 0;
@@ -232,14 +224,12 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
       background-color: currentColor;
     }
 
-    /* Main Container */
     .main {
       max-width: 1200px;
       margin: 0 auto;
       padding: 20px 24px 48px;
     }
 
-    /* 2-Column Summary Strip */
     .summary-grid {
       display: grid;
       grid-template-columns: 1.05fr 1fr;
@@ -279,7 +269,6 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
       padding: 14px 16px;
     }
 
-    /* NIST 4-Row Horizontal Bar List */
     .nist-list {
       display: flex;
       flex-direction: column;
@@ -352,7 +341,6 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
       border-radius: 2px;
     }
 
-    /* OWASP Key-Value Table */
     .owasp-table {
       width: 100%;
       border-collapse: collapse;
@@ -455,7 +443,6 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
       border-radius: 4px;
     }
 
-    /* Policy Change Banner */
     .policy-banner {
       padding: 12px 16px;
       border-radius: var(--radius);
@@ -505,7 +492,6 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
       font-family: var(--font-mono);
     }
 
-    /* Exceptions Register */
     .exceptions-panel {
       margin-bottom: 16px;
     }
@@ -536,7 +522,6 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
 
     .exc-table tr:last-child td { border-bottom: none; }
 
-    /* Filter Toolbar */
     .toolbar {
       display: flex;
       align-items: center;
@@ -627,7 +612,6 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
     .search-input::placeholder { color: var(--text-muted); }
     .search-input:focus { border-color: #4B5563; }
 
-    /* Findings List */
     .findings-list {
       display: flex;
       flex-direction: column;
@@ -738,7 +722,6 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
       margin-bottom: 11px;
     }
 
-    /* Side-by-side Code & Diff Grid */
     .code-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -791,7 +774,6 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
       border-color: var(--pass-border);
     }
 
-    /* IDE Code Table */
     .ide-table {
       width: 100%;
       border-collapse: collapse;
@@ -821,7 +803,6 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
     .ide-line.is-offending .ide-gutter { color: var(--crit-text); box-shadow: inset 2px 0 0 var(--crit-text); }
     .ide-line.is-offending .ide-code { color: var(--text-primary); }
 
-    /* Diff Pre */
     .diff-block {
       padding: 6px 0;
       margin: 0;
@@ -836,7 +817,6 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
     .diff-del { color: var(--crit-text); background-color: #EF444414; }
     .diff-add { color: var(--pass-text); background-color: #10B98114; }
 
-    /* Empty / Zero-Match State */
     .empty-box {
       background-color: var(--bg-surface);
       border: 1px solid var(--border);
@@ -855,7 +835,6 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
 
     .empty-desc { font-size: 12.5px; color: var(--text-muted); }
 
-    /* Attestation Scope & Control Boundary Panel */
     .scope-panel {
       margin-top: 20px;
     }
@@ -963,7 +942,6 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
   </style>
 </head>
 <body>
-  <!-- Sticky Top Header Bar -->
   <header class="topbar">
     <div class="topbar-inner">
       <div class="topbar-left">
@@ -1009,9 +987,7 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
     </section>
     {% endif %}
 
-    <!-- 2-Column Summary Strip -->
     <section class="summary-grid">
-      <!-- Left: NIST AI RMF 1.0 Posture -->
       <div class="panel">
         <div class="panel-header">
           <h2 class="panel-title">NIST AI RMF 1.0 Posture</h2>
@@ -1040,7 +1016,6 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
         </div>
       </div>
 
-      <!-- Right: OWASP LLM Top 10 Breakdown -->
       <div class="panel" style="display: flex; flex-direction: column; justify-content: space-between;">
         <div>
           <div class="panel-header">
@@ -1157,7 +1132,6 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
     </section>
     {% endif %}
 
-    <!-- Interactive Filter Toolbar -->
     <section class="toolbar">
       <div class="tabs" id="severity-filters" role="tablist" aria-label="Severity filter">
         <button class="tab-btn active" type="button" data-filter="ALL">
@@ -1189,7 +1163,6 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
       </div>
     </section>
 
-    <!-- Findings List -->
     <section class="findings-list" id="findings-container">
       {% if finding_views %}
         {% for item in finding_views %}
@@ -1226,7 +1199,6 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
             </div>
 
             <div class="code-grid">
-              <!-- IDE Source Snippet -->
               <div class="code-pane">
                 <div class="code-pane-bar">
                   <span>{{ f.file_path }}</span>
@@ -1244,7 +1216,6 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
                 </table>
               </div>
 
-              <!-- Remediation Diff -->
               <div class="code-pane">
                 <div class="code-pane-bar">
                   <span>Remediation diff</span>
@@ -1269,7 +1240,6 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
       <p class="empty-desc">Adjust the severity tab or clear the filter query to view all results.</p>
     </div>
 
-    <!-- Attestation Scope & Control Boundary -->
     <section class="panel scope-panel" aria-label="Attestation Scope and Control Boundary">
       <div class="panel-header">
         <h2 class="panel-title">Attestation Scope &amp; Control Boundary</h2>
@@ -1432,7 +1402,6 @@ def _parse_snippet_lines(finding: Finding) -> list[dict[str, Any]]:
 
 
 def render_html_report(report: AuditReport) -> str:
-    """Render the standalone security-engineering HTML report string."""
     score = report.readiness_score
 
     nist_meta = [
@@ -1478,7 +1447,6 @@ def render_html_report(report: AuditReport) -> str:
 
 
 def write_html_report(report: AuditReport, output_path: str | Path) -> Path:
-    """Write the standalone `ashguard-report.html` file to disk."""
     dest = Path(output_path)
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text(render_html_report(report), encoding="utf-8")

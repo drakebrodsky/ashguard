@@ -32,12 +32,10 @@ SEVERITY_TO_SECURITY_SCORE: dict[Severity, str] = {
 
 
 def severity_to_sarif_level(severity: Severity) -> str:
-    """Map Ashguard Severity to an OASIS SARIF v2.1.0 result level."""
     return SEVERITY_TO_SARIF_LEVEL[severity]
 
 
 def _normalize_artifact_uri(file_path: str) -> str:
-    """Convert a local/Windows path into a normalized POSIX relative URI for SARIF."""
     posix = file_path.replace("\\", "/").lstrip("/")
     while posix.startswith("./"):
         posix = posix[2:]
@@ -45,13 +43,12 @@ def _normalize_artifact_uri(file_path: str) -> str:
 
 
 def _rule_pascal_name(rule_id: str) -> str:
-    """Produce a valid alphanumeric SARIF reportingDescriptor.name from a rule ID."""
+    # SARIF reportingDescriptor.name expects an alphanumeric identifier
     parts = re.split(r"[^A-Za-z0-9]+", rule_id)
     return "".join(part.capitalize() for part in parts if part) or "AshguardRule"
 
 
 def _extract_fix_replacement_text(remediation_diff: str) -> str:
-    """Extract clean inserted replacement lines from a unified diff snippet."""
     lines = remediation_diff.splitlines()
     added: list[str] = []
     for line in lines:
@@ -66,15 +63,7 @@ def _extract_fix_replacement_text(remediation_diff: str) -> str:
     return remediation_diff.strip()
 
 
-def _compute_line_range(finding: Finding) -> tuple[int, int]:
-    """Return valid 1-indexed (startLine, endLine) bounds for a SARIF region."""
-    start_line = max(1, int(finding.line_number))
-    end_line = start_line
-    return start_line, end_line
-
-
 def _build_rule_tags(finding: Finding) -> list[str]:
-    """Build deterministic security and GRC control crosswalk tags for a SARIF rule."""
     c = finding.controls
     owasp_code = finding.owasp_category.split(":", 1)[0].strip()
     return [
@@ -93,7 +82,6 @@ def _build_rule_tags(finding: Finding) -> list[str]:
 
 
 def _build_rule_descriptor(finding: Finding) -> dict[str, Any]:
-    """Convert an Ashguard Finding into a SARIF v2.1.0 reportingDescriptor."""
     c = finding.controls
     help_md = (
         f"### {finding.rule_id} — {finding.title}\n\n"
@@ -141,9 +129,9 @@ def _build_result(
     *,
     accepted: AcceptedFinding | None = None,
 ) -> dict[str, Any]:
-    """Convert an Ashguard Finding (optionally risk-accepted) into a SARIF v2.1.0 result."""
     uri = _normalize_artifact_uri(finding.file_path)
-    start_line, end_line = _compute_line_range(finding)
+    start_line = max(1, finding.line_number)
+    end_line = start_line
     fingerprint_seed = f"{finding.rule_id}:{uri}:{start_line}".encode("utf-8")
     primary_hash = hashlib.sha256(fingerprint_seed).hexdigest()[:32]
 
@@ -294,12 +282,10 @@ def build_sarif_dict(report: AuditReport) -> dict[str, Any]:
 
 
 def render_sarif_report(report: AuditReport, indent: int = 2) -> str:
-    """Render an AuditReport as formatted OASIS SARIF v2.1.0 JSON."""
     return json.dumps(build_sarif_dict(report), indent=indent)
 
 
 def write_sarif_report(report: AuditReport, output_path: str | Path) -> Path:
-    """Write the SARIF v2.1.0 report file (`ashguard-report.sarif`) to disk."""
     dest = Path(output_path)
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text(render_sarif_report(report), encoding="utf-8")

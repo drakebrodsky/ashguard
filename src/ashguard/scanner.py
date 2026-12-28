@@ -113,8 +113,6 @@ MAX_FILE_SIZE_BYTES = 2 * 1024 * 1024  # 2 MiB safety cap for single text file
 
 
 class GitIgnoreMatcher:
-    """Lightweight, zero-dependency .gitignore pattern matcher."""
-
     def __init__(self, root: Path) -> None:
         self.root = root
         self.rules: list[tuple[str, bool, bool]] = []  # (pattern, is_negated, dir_only)
@@ -184,7 +182,6 @@ class GitIgnoreMatcher:
 
 
 def is_binary_file(path: Path) -> bool:
-    """Return True if the file appears to contain binary (null-byte) data."""
     if path.suffix.lower() in ALWAYS_SKIP_BINARY_EXTENSIONS:
         return True
     try:
@@ -320,7 +317,6 @@ def _apply_policy_exceptions(
     config: AshguardConfig,
     as_of_date: date | None = None,
 ) -> tuple[list[Finding], list[AcceptedFinding], list[dict[str, str]], list[dict[str, str]]]:
-    """Evaluate disabled rules and time-bound GRC risk exceptions against findings."""
     disabled = set(config.disabled_rules)
     active_findings: list[Finding] = []
     accepted: list[AcceptedFinding] = []
@@ -452,7 +448,6 @@ def scan_path(
             rel_path = artifact_path.name
         findings.extend(scan_binary_artifact(artifact_path, rel_path))
 
-    # Deduplicate by (rule_id, file_path, line_number)
     deduped: dict[tuple[str, str, int], Finding] = {}
     for finding in findings:
         key = (finding.rule_id, finding.file_path, finding.line_number)

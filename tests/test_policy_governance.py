@@ -1,4 +1,4 @@
-"""Tests for CODEOWNERS segregation-of-duties scaffolding and --strict-policy diff detection."""
+"""Tests for CODEOWNERS generation in init-ci and --strict-policy diff detection."""
 
 from __future__ import annotations
 
@@ -12,8 +12,6 @@ from ashguard.cli import app
 from ashguard.reporters.html_dashboard import render_html_report
 from ashguard.reporters.nist_card import render_governance_card
 from ashguard.scanner import scan_path
-
-runner = CliRunner()
 
 
 def _git(repo: Path, *args: str) -> None:
@@ -32,8 +30,10 @@ def _init_git_repo(repo: Path) -> None:
     _git(repo, "config", "user.email", "dev@example.com")
 
 
-def test_init_ci_scaffolds_workflow_codeowners_and_branch_protection_notice(tmp_path: Path) -> None:
-    res = runner.invoke(app, ["init-ci", "--path", str(tmp_path)])
+def test_init_ci_scaffolds_workflow_codeowners_and_branch_protection_notice(
+    tmp_path: Path, cli_runner: CliRunner
+) -> None:
+    res = cli_runner.invoke(app, ["init-ci", "--path", str(tmp_path)])
     assert res.exit_code == 0
 
     workflow = tmp_path / ".github" / "workflows" / "ashguard.yml"
@@ -49,18 +49,18 @@ def test_init_ci_scaffolds_workflow_codeowners_and_branch_protection_notice(tmp_
     co_text = codeowners.read_text(encoding="utf-8")
     assert ".ashguard.toml @org/appsec-team @org/model-risk-committee" in co_text
     assert ".github/workflows/ashguard.yml @org/appsec-team @org/model-risk-committee" in co_text
-
-    # Branch protection guidance must appear in CLI output
     assert "Require review from Code Owners" in res.output
 
 
-def test_init_ci_appends_to_existing_codeowners_and_supports_custom_owners(tmp_path: Path) -> None:
+def test_init_ci_appends_to_existing_codeowners_and_supports_custom_owners(
+    tmp_path: Path, cli_runner: CliRunner
+) -> None:
     github_dir = tmp_path / ".github"
     github_dir.mkdir(parents=True)
     codeowners = github_dir / "CODEOWNERS"
     codeowners.write_text("# Existing rules\n/infra/ @acme/platform\n", encoding="utf-8")
 
-    res = runner.invoke(
+    res = cli_runner.invoke(
         app,
         ["init-ci", "--path", str(tmp_path), "--owners", "@acme/appsec @acme/mrm"],
     )
@@ -72,15 +72,17 @@ def test_init_ci_appends_to_existing_codeowners_and_supports_custom_owners(tmp_p
     assert ".github/workflows/ashguard.yml @acme/appsec @acme/mrm" in co_text
 
 
-def test_init_ci_no_codeowners_flag_skips_codeowners(tmp_path: Path) -> None:
-    res = runner.invoke(app, ["init-ci", "--path", str(tmp_path), "--no-codeowners"])
+def test_init_ci_no_codeowners_flag_skips_codeowners(
+    tmp_path: Path, cli_runner: CliRunner
+) -> None:
+    res = cli_runner.invoke(app, ["init-ci", "--path", str(tmp_path), "--no-codeowners"])
     assert res.exit_code == 0
     assert (tmp_path / ".github" / "workflows" / "ashguard.yml").is_file()
     assert not (tmp_path / ".github" / "CODEOWNERS").exists()
 
 
 def test_strict_policy_detects_risk_tier_downgrade_and_emits_banners(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, cli_runner: CliRunner, monkeypatch
 ) -> None:
     _init_git_repo(tmp_path)
 
@@ -93,13 +95,11 @@ def test_strict_policy_detects_risk_tier_downgrade_and_emits_banners(
     _git(tmp_path, "add", ".")
     _git(tmp_path, "commit", "-m", "Initial baseline policy")
 
-    # 1) Clean state: no policy drift detected
     clean_report = scan_path(tmp_path, strict_policy=True)
     assert clean_report.policy_change.detected is False
     assert "Governance Policy" not in render_governance_card(clean_report)
     assert "policy-banner" not in render_html_report(clean_report).split("</style>", 1)[1]
 
-    # 2) Simulate PR branch weakening risk_tier, disabling a rule, and adding an exception
     _git(tmp_path, "checkout", "-b", "feat/weaken-policy")
     cfg.write_text(
         '[system]\nname = "Prod Agent"\nrisk_tier = "tier-3-low"\n\n'
@@ -128,12 +128,11 @@ def test_strict_policy_detects_risk_tier_downgrade_and_emits_banners(
     assert pc.exceptions_added == 1
     assert pc.rules_disabled_added == ["ASH-LLM01-001"]
 
-    # Verify CLI --strict-policy outputs banners in ALL artifacts + GITHUB_STEP_SUMMARY
     out_dir = tmp_path / "artifacts"
     summary_file = tmp_path / "gh_step_summary.md"
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary_file))
 
-    res = runner.invoke(
+    res = cli_runner.invoke(
         app,
         [
             "scan",

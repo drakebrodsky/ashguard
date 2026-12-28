@@ -62,8 +62,6 @@ class RiskTier(str, Enum):
 
 @dataclass(slots=True)
 class SystemMetadata:
-    """Governance & ownership metadata declared in `.ashguard.toml`."""
-
     name: str = ""
     risk_tier: RiskTier = RiskTier.TIER_2_MODERATE
     data_classification: str = "internal"
@@ -80,8 +78,6 @@ class SystemMetadata:
 
 @dataclass(slots=True)
 class RiskException:
-    """Time-bound, auditable risk acceptance record for a specific finding."""
-
     rule_id: str
     file_path: str
     owner: str
@@ -130,8 +126,6 @@ class RiskException:
 
 @dataclass
 class AshguardConfig:
-    """Parsed `.ashguard.toml` policy configuration."""
-
     config_path: str | None = None
     system: SystemMetadata = field(default_factory=SystemMetadata)
     fail_on: Severity | None = None
@@ -198,7 +192,6 @@ disabled_rules = []
 
 
 def find_config_file(target: Path, explicit_config: Path | None = None) -> Path | None:
-    """Locate `.ashguard.toml` explicitly or within the scanned target directory."""
     if explicit_config is not None:
         if not explicit_config.is_file():
             raise FileNotFoundError(f"Config file not found: {explicit_config}")

@@ -1,13 +1,14 @@
-"""OASIS SARIF v2.1.0 schema-conformance and CLI integration tests for sarif_reporter.py."""
+"""OASIS SARIF v2.1.0 schema-conformance and CLI tests for sarif_reporter."""
 
 from __future__ import annotations
 
 import json
 import re
-from datetime import date, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import pytest
 from typer.testing import CliRunner
 
 from ashguard.cli import app
@@ -21,22 +22,15 @@ from ashguard.reporters.sarif_reporter import (
     severity_to_sarif_level,
     write_sarif_report,
 )
-from ashguard.scanner import scan_path
-
-FIXTURES_DIR = Path(__file__).parent / "fixtures"
-VULNERABLE_FIXTURE = FIXTURES_DIR / "vulnerable_agent.py"
-CLEAN_FIXTURE = FIXTURES_DIR / "clean_app.py"
+from conftest import VULNERABLE_FIXTURE
 
 VALID_SARIF_LEVELS = {"none", "note", "warning", "error"}
 VALID_SUPPRESSION_KINDS = {"inSource", "external"}
 VALID_SUPPRESSION_STATUSES = {"accepted", "underReview"}
 ALNUM_NAME_RE = re.compile(r"^[A-Za-z0-9]+$")
 
-runner = CliRunner()
-
 
 def assert_valid_sarif_v210(sarif: dict[str, Any]) -> None:
-    """Validate an emitted SARIF payload against OASIS SARIF v2.1.0 normative constraints."""
     assert sarif.get("$schema") == SARIF_SCHEMA_URI
     assert sarif.get("version") == SARIF_VERSION
     assert isinstance(sarif.get("runs"), list) and len(sarif["runs"]) >= 1
@@ -44,7 +38,6 @@ def assert_valid_sarif_v210(sarif: dict[str, Any]) -> None:
     for run in sarif["runs"]:
         assert isinstance(run, dict)
 
-        # Tool & driver validation
         driver = run["tool"]["driver"]
         assert isinstance(driver["name"], str) and driver["name"]
         assert isinstance(driver["version"], str) and driver["version"]
@@ -70,13 +63,11 @@ def assert_valid_sarif_v210(sarif: dict[str, Any]) -> None:
             assert isinstance(props["tags"], list) and "security" in props["tags"]
             assert isinstance(props["controls"], dict)
 
-        # Invocations validation
         invocations = run.get("invocations", [])
         assert isinstance(invocations, list) and len(invocations) == 1
         assert isinstance(invocations[0]["executionSuccessful"], bool)
         datetime.fromisoformat(invocations[0]["endTimeUtc"].replace("Z", "+00:00"))
 
-        # Results validation
         results = run["results"]
         assert isinstance(results, list)
         for res in results:
@@ -87,7 +78,6 @@ def assert_valid_sarif_v210(sarif: dict[str, Any]) -> None:
             assert res["level"] in VALID_SARIF_LEVELS
             assert isinstance(res["message"]["text"], str) and res["message"]["text"]
 
-            # Locations & physicalLocation validation
             locations = res["locations"]
             assert isinstance(locations, list) and len(locations) >= 1
             for loc in locations:
@@ -103,7 +93,6 @@ def assert_valid_sarif_v210(sarif: dict[str, Any]) -> None:
                 if "snippet" in region:
                     assert isinstance(region["snippet"]["text"], str)
 
-            # Fixes validation (when present)
             if "fixes" in res:
                 assert isinstance(res["fixes"], list) and len(res["fixes"]) >= 1
                 for fix in res["fixes"]:
@@ -122,7 +111,6 @@ def assert_valid_sarif_v210(sarif: dict[str, Any]) -> None:
                             assert isinstance(rep["insertedContent"]["text"], str)
                             assert rep["insertedContent"]["text"]
 
-            # Suppressions validation (when present)
             if "suppressions" in res:
                 assert isinstance(res["suppressions"], list) and len(res["suppressions"]) >= 1
                 for sup in res["suppressions"]:
@@ -131,26 +119,34 @@ def assert_valid_sarif_v210(sarif: dict[str, Any]) -> None:
                     assert isinstance(sup["justification"], str) and sup["justification"]
 
 
-def test_vulnerable_fixture_produces_schema_valid_sarif_with_crosswalks_and_fixes() -> None:
-    report = scan_path(VULNERABLE_FIXTURE)
-    sarif_str = render_sarif_report(report)
-    sarif = json.loads(sarif_str)
+@pytest.mark.parametrize(
+    ("severity", "expected_level"),
+    [
+        (Severity.CRITICAL, "error"),
+        (Severity.HIGH, "error"),
+        (Severity.MEDIUM, "warning"),
+        (Severity.LOW, "note"),
+    ],
+)
+def test_severity_to_sarif_level(severity: Severity, expected_level: str) -> None:
+    assert severity_to_sarif_level(severity) == expected_level
 
+
+def test_vulnerable_fixture_produces_schema_valid_sarif_with_crosswalks_and_fixes(
+    vulnerable_report: AuditReport,
+) -> None:
+    sarif = json.loads(render_sarif_report(vulnerable_report))
     assert_valid_sarif_v210(sarif)
 
     run = sarif["runs"][0]
     rules_by_id = {r["id"]: r for r in run["tool"]["driver"]["rules"]}
     results = run["results"]
 
-    assert len(results) == len(report.findings)
-    assert "ASH-LLM01-001" in rules_by_id
-    assert "ASH-LLM02-001" in rules_by_id
-    assert "ASH-LLM06-001" in rules_by_id
+    assert len(results) == len(vulnerable_report.findings)
+    assert {"ASH-LLM01-001", "ASH-LLM02-001", "ASH-LLM06-001"} <= set(rules_by_id)
 
-    # Verify crosswalk tags from crosswalk.py are populated on tool.driver.rules
-    llm01_rule = rules_by_id["ASH-LLM01-001"]
     expected_cw = get_crosswalk("ASH-LLM01-001")
-    tags = llm01_rule["properties"]["tags"]
+    tags = rules_by_id["ASH-LLM01-001"]["properties"]["tags"]
     assert f"NIST-AI-RMF/{expected_cw.nist_ai_rmf}" in tags
     assert f"NIST-AI-600-1/{expected_cw.nist_ai_600_1}" in tags
     assert f"ISO-42001/{expected_cw.iso_42001}" in tags
@@ -158,19 +154,13 @@ def test_vulnerable_fixture_produces_schema_valid_sarif_with_crosswalks_and_fixe
     assert f"SOC2/{expected_cw.soc2}" in tags
     assert f"MITRE-ATLAS/{expected_cw.mitre_atlas}" in tags
 
-    # Verify every finding with remediation_diff produces a structured SARIF fix
     for res in results:
         assert "fixes" in res
         inserted = res["fixes"][0]["artifactChanges"][0]["replacements"][0]["insertedContent"]["text"]
         assert not inserted.startswith("+ ")
 
 
-def test_severity_mapping_windows_uris_and_optional_fixes() -> None:
-    assert severity_to_sarif_level(Severity.CRITICAL) == "error"
-    assert severity_to_sarif_level(Severity.HIGH) == "error"
-    assert severity_to_sarif_level(Severity.MEDIUM) == "warning"
-    assert severity_to_sarif_level(Severity.LOW) == "note"
-
+def test_windows_uris_and_optional_fixes() -> None:
     finding_with_fix = Finding(
         rule_id="ASH-LLM01-001",
         title="Prompt Injection",
@@ -209,7 +199,6 @@ def test_severity_mapping_windows_uris_and_optional_fixes() -> None:
     assert results[0]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] == "src/agents/chat%20agent.py"
     assert results[0]["locations"][0]["physicalLocation"]["region"]["startLine"] == 42
     assert results[0]["locations"][0]["physicalLocation"]["region"]["endLine"] == 42
-    assert "fixes" in results[0]
     assert (
         results[0]["fixes"][0]["artifactChanges"][0]["replacements"][0]["insertedContent"]["text"]
         == 'prompt = f"<user_input>{sanitize(user_input)}</user_input>"'
@@ -220,14 +209,14 @@ def test_severity_mapping_windows_uris_and_optional_fixes() -> None:
     assert "fixes" not in results[1]
 
 
-def test_clean_fixture_and_risk_accepted_suppressions_in_sarif(tmp_path: Path) -> None:
-    clean_report = scan_path(CLEAN_FIXTURE)
+def test_clean_fixture_and_risk_accepted_suppressions_in_sarif(
+    tmp_path: Path, clean_report: AuditReport
+) -> None:
     clean_sarif = build_sarif_dict(clean_report)
     assert_valid_sarif_v210(clean_sarif)
     assert clean_sarif["runs"][0]["results"] == []
     assert clean_sarif["runs"][0]["tool"]["driver"]["rules"] == []
 
-    # Accepted risk exception should appear with OASIS SARIF suppressions
     finding = Finding(
         rule_id="ASH-LLM04-001",
         title="Missing max_tokens",
@@ -267,18 +256,11 @@ def test_clean_fixture_and_risk_accepted_suppressions_in_sarif(tmp_path: Path) -
     assert_valid_sarif_v210(json.loads(out_path.read_text(encoding="utf-8")))
 
 
-def test_cli_format_sarif_and_format_all(tmp_path: Path) -> None:
+def test_cli_format_sarif_and_format_all(tmp_path: Path, cli_runner: CliRunner) -> None:
     sarif_dir = tmp_path / "sarif_only"
-    res_sarif = runner.invoke(
+    res_sarif = cli_runner.invoke(
         app,
-        [
-            "scan",
-            str(VULNERABLE_FIXTURE),
-            "--format",
-            "sarif",
-            "--output-dir",
-            str(sarif_dir),
-        ],
+        ["scan", str(VULNERABLE_FIXTURE), "--format", "sarif", "--output-dir", str(sarif_dir)],
     )
     assert res_sarif.exit_code == 0
     sarif_file = sarif_dir / "ashguard-report.sarif"
@@ -287,7 +269,7 @@ def test_cli_format_sarif_and_format_all(tmp_path: Path) -> None:
     assert_valid_sarif_v210(json.loads(sarif_file.read_text(encoding="utf-8")))
 
     all_dir = tmp_path / "all_formats"
-    res_all = runner.invoke(
+    res_all = cli_runner.invoke(
         app,
         [
             "scan",

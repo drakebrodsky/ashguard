@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ast
-import json
 import re
 from pathlib import Path
 
@@ -12,7 +11,6 @@ from ashguard.rules import owasp_llm, secrets_pii, supply_chain
 
 JS_TS_EXTENSIONS = {".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs"}
 
-# Exact Python top-level module -> provider/framework mappings (AST import analysis)
 PY_IMPORT_PROVIDERS: dict[str, str] = {
     "openai": "OpenAI",
     "anthropic": "Anthropic",
@@ -134,7 +132,6 @@ MANIFEST_FRAMEWORK_MAP: dict[str, str] = {
 
 
 def run_all_rules(path: Path, content: str, relative_path: str) -> list[Finding]:
-    """Execute all static analysis rule modules against a single text file."""
     findings: list[Finding] = []
     findings.extend(owasp_llm.scan_file(path, content, relative_path))
     findings.extend(secrets_pii.scan_file(path, content, relative_path))
@@ -143,12 +140,10 @@ def run_all_rules(path: Path, content: str, relative_path: str) -> list[Finding]
 
 
 def scan_binary_artifact(path: Path, relative_path: str) -> list[Finding]:
-    """Inspect binary model artifact paths (e.g. .pkl, .pt) for serialization risks."""
     return supply_chain.scan_artifact_path(path, relative_path)
 
 
 def extract_dependencies(path: Path, content: str) -> dict[str, str]:
-    """Extract AI/ML dependencies and version specifiers from manifest files."""
     return supply_chain.extract_dependencies(path, content)
 
 
@@ -204,7 +199,6 @@ def _detect_python_stack(content: str) -> tuple[set[str], set[str], set[str]]:
             fw = _match_py_module(mod, PY_IMPORT_FRAMEWORKS)
             if fw:
                 frameworks.add(fw)
-            # Detect Azure OpenAI imports explicitly
             if any(n in ("AzureOpenAI", "AzureChatOpenAI") for n in imported_names):
                 providers.add("Azure OpenAI")
 

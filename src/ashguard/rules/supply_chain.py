@@ -1,11 +1,4 @@
-"""OWASP LLM03: AI Supply Chain & Model Serialization Security rules.
-
-Detects:
-- Unsafe model deserialization in Python (`torch.load` without `weights_only=True`,
-  `pickle.load/loads`, `joblib.load`, `cloudpickle.loads`, `dill.loads`)
-- Unpinned AI/ML dependencies in `requirements*.txt` and `package.json`
-- Raw pickle-based model weight files (`.pkl`, `.pickle`, `.pt`, `.pth`, `.ckpt`)
-"""
+"""OWASP LLM03 rules: unsafe model deserialization, pickle artifacts, and unpinned AI deps."""
 
 from __future__ import annotations
 
@@ -117,7 +110,6 @@ def _scan_python_deserialization(content: str, relative_path: str) -> list[Findi
         fn_name = _get_dotted_name(node.func)
         fn_lower = fn_name.lower()
 
-        # 1) torch.load(...) without explicit weights_only=True
         if fn_lower == "torch.load":
             weights_only_kw = next((kw for kw in node.keywords if kw.arg == "weights_only"), None)
             is_safe = (
@@ -150,7 +142,6 @@ def _scan_python_deserialization(content: str, relative_path: str) -> list[Findi
                 )
             continue
 
-        # 2) pickle / cloudpickle / dill / joblib deserialization
         if fn_lower in (
             "pickle.load",
             "pickle.loads",
@@ -250,7 +241,6 @@ def _scan_package_json(content: str, relative_path: str) -> list[Finding]:
             if pkg.lower() not in AI_JS_PACKAGES or not isinstance(spec, str):
                 continue
             cleaned = spec.strip()
-            # Unpinned if wildcard, latest, or range (^, ~, >, <, x)
             is_unpinned = (
                 cleaned in ("*", "latest", "next")
                 or cleaned.startswith(("^", "~", ">", "<"))
@@ -259,7 +249,6 @@ def _scan_package_json(content: str, relative_path: str) -> list[Finding]:
             if not is_unpinned:
                 continue
 
-            # Locate line number in package.json
             line_no = 1
             search_token = f'"{pkg}"'
             for idx, line in enumerate(lines, start=1):

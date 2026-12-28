@@ -80,7 +80,6 @@ def _strip_line_prefixes(snippet: str) -> tuple[str, int]:
 
 
 def render_terminal_report(report: AuditReport, console: Console | None = None) -> None:
-    """Render the complete Ashguard security & governance audit to a Rich terminal."""
     out = console or Console()
     score = report.readiness_score
     s_color = _score_color(score)
