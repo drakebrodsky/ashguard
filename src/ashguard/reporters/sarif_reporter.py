@@ -88,6 +88,7 @@ def _build_rule_tags(finding: Finding) -> list[str]:
         f"EU-AI-Act/{c.eu_ai_act}",
         f"SOC2/{c.soc2}",
         f"MITRE-ATLAS/{c.mitre_atlas}",
+        f"coverage/{c.control_coverage}",
     ]
 
 
@@ -127,6 +128,7 @@ def _build_rule_descriptor(finding: Finding) -> dict[str, Any]:
             "security-severity": SEVERITY_TO_SECURITY_SCORE[finding.severity],
             "owasp_category": finding.owasp_category,
             "nist_rmf_function": finding.nist_rmf_function.value,
+            "control_coverage": c.control_coverage,
             "controls": c.to_dict(),
             "tags": _build_rule_tags(finding),
         },
@@ -274,6 +276,8 @@ def build_sarif_dict(report: AuditReport) -> dict[str, Any]:
             "evidenceSha256": report.evidence_sha256,
             "provenance": report.provenance.to_dict(),
             "policyChange": report.policy_change.to_dict(),
+            "controlCoverage": report.attestation_scope["control_coverage"],
+            "attestationScope": report.attestation_scope,
             "detectedProviders": report.detected_providers,
             "detectedFrameworks": report.detected_frameworks,
             "detectedModels": report.detected_models,

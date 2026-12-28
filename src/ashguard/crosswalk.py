@@ -24,6 +24,7 @@ class ControlCrosswalk:
     eu_ai_act: str
     soc2: str
     mitre_atlas: str
+    control_coverage: str = "partial-technical"
 
     def to_dict(self) -> dict[str, str]:
         return asdict(self)

@@ -855,6 +855,91 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
 
     .empty-desc { font-size: 12.5px; color: var(--text-muted); }
 
+    /* Attestation Scope & Control Boundary Panel */
+    .scope-panel {
+      margin-top: 20px;
+    }
+
+    .scope-badges {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .coverage-badge {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 1px 7px;
+      border-radius: 4px;
+      color: var(--med-text);
+      background-color: var(--med-bg);
+      border: 1px solid var(--med-border);
+    }
+
+    .scope-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+    }
+
+    .scope-col-title {
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: var(--text-primary);
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .scope-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      line-height: 1.5;
+    }
+
+    .scope-list li {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .scope-mark-in {
+      color: var(--pass-text);
+      font-family: var(--font-mono);
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .scope-mark-out {
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      flex-shrink: 0;
+    }
+
+    .scope-disclaimer {
+      padding: 10px 16px;
+      border-top: 1px solid var(--border-subtle);
+      background-color: var(--bg-code);
+      border-bottom-left-radius: var(--radius);
+      border-bottom-right-radius: var(--radius);
+      font-size: 11.5px;
+      color: var(--text-muted);
+      line-height: 1.5;
+    }
+
+    .scope-disclaimer strong {
+      color: var(--text-secondary);
+      font-weight: 600;
+    }
+
     .footer {
       margin-top: 28px;
       padding-top: 14px;
@@ -871,7 +956,8 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
 
     @media (max-width: 920px) {
       .summary-grid,
-      .code-grid { grid-template-columns: 1fr; }
+      .code-grid,
+      .scope-grid { grid-template-columns: 1fr; }
       .search-input { width: 180px; }
     }
   </style>
@@ -1183,6 +1269,46 @@ HTML_DASHBOARD_TEMPLATE = _ENV.from_string(
       <p class="empty-desc">Adjust the severity tab or clear the filter query to view all results.</p>
     </div>
 
+    <!-- Attestation Scope & Control Boundary -->
+    <section class="panel scope-panel" aria-label="Attestation Scope and Control Boundary">
+      <div class="panel-header">
+        <h2 class="panel-title">Attestation Scope &amp; Control Boundary</h2>
+        <div class="scope-badges">
+          <span class="coverage-badge">{{ scope.control_coverage }}</span>
+          <span class="meta-tag">{{ scope.verification_method }}</span>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="scope-grid">
+          <div>
+            <h3 class="scope-col-title">
+              <span class="scope-mark-in">✓</span>
+              <span>Static Code Technical Controls Verified (Automated)</span>
+            </h3>
+            <ul class="scope-list">
+              {% for item in scope.in_scope %}
+              <li><span class="scope-mark-in">+</span><span>{{ item }}</span></li>
+              {% endfor %}
+            </ul>
+          </div>
+          <div>
+            <h3 class="scope-col-title">
+              <span class="scope-mark-out">○</span>
+              <span>Organizational, Data, &amp; Runtime Controls Required (Out of Scope)</span>
+            </h3>
+            <ul class="scope-list">
+              {% for item in scope.out_of_scope %}
+              <li><span class="scope-mark-out">-</span><span>{{ item }}</span></li>
+              {% endfor %}
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="scope-disclaimer">
+        <strong>Scope &amp; Limitations Disclaimer:</strong> {{ scope.disclaimer }}
+      </div>
+    </section>
+
     <footer class="footer">
       <span>ashguard v{{ report.tool_version }} · deterministic offline AST &amp; regex audit</span>
       <span class="tabular">sha256:{{ report.evidence_sha256[:16] }} · zero external API calls</span>
@@ -1341,6 +1467,7 @@ def render_html_report(report: AuditReport) -> str:
 
     return HTML_DASHBOARD_TEMPLATE.render(
         report=report,
+        scope=report.attestation_scope,
         sev=report.severity_counts,
         score_color=_score_color(score),
         score_status_class=_score_status_class(score),

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -10,6 +11,32 @@ from typing import Any
 
 from ashguard.crosswalk import ControlCrosswalk, get_crosswalk
 from ashguard.provenance import GitProvenance, PolicyChangeAlert, compute_evidence_hash
+
+ATTESTATION_SCOPE: dict[str, Any] = {
+    "verification_method": "deterministic-static-analysis",
+    "control_coverage": "partial-technical",
+    "in_scope_label": "Static Code Technical Controls Verified (Automated)",
+    "in_scope": [
+        "OWASP LLM Top 10 static code patterns (prompt injection, insecure output handling, excessive agency, unbounded consumption, secret/prompt leakage, and unsafe model deserialization).",
+        "AST and manifest inventory of hardcoded model identifiers, AI/ML SDK imports, and dependency version pinning.",
+        "Policy-as-code risk tiering (.ashguard.toml), time-bound risk exception tracking, and segregation-of-duties policy-diff checks.",
+        "Offline Git commit provenance (branch, SHA, working-tree state) and deterministic SHA-256 evidence digest.",
+    ],
+    "out_of_scope_label": "Organizational, Data, & Runtime Controls Required (Out of Scope)",
+    "out_of_scope": [
+        "Training and fine-tuning data provenance, licensing, lineage, and statistical bias/fairness evaluations.",
+        "Runtime model behavior, output accuracy/hallucination testing, and dynamic environment-routed endpoints.",
+        "Adversarial red-teaming, live penetration testing, and dynamic jailbreak/extraction resilience.",
+        "Cloud infrastructure hardening, network segmentation, secrets-vault operations, and IAM access controls.",
+        "Human-in-the-loop operational SOPs, incident response runbooks, governance approvals, and post-market monitoring.",
+    ],
+    "disclaimer": (
+        "Passing Ashguard checks verify static code-level technical sub-controls only (partial-technical "
+        "coverage) and do not constitute full statutory, regulatory, or certification compliance "
+        "(e.g., EU AI Act, ISO/IEC 42001, NIST AI RMF, SOC 2, or Federal Reserve SR 11-7) without "
+        "complementary organizational, data governance, and runtime operational evidence."
+    ),
+}
 
 
 class Severity(str, Enum):
@@ -128,6 +155,9 @@ class AuditReport:
     provenance: GitProvenance = field(default_factory=GitProvenance)
     policy_change: PolicyChangeAlert = field(default_factory=PolicyChangeAlert)
     policy_profile: dict[str, Any] = field(default_factory=dict)
+    attestation_scope: dict[str, Any] = field(
+        default_factory=lambda: copy.deepcopy(ATTESTATION_SCOPE)
+    )
     timestamp: str = field(
         default_factory=lambda: datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     )
@@ -230,6 +260,7 @@ class AuditReport:
             "provenance": self.provenance.to_dict(),
             "policy_change": self.policy_change.to_dict(),
             "policy_profile": self.policy_profile,
+            "attestation_scope": self.attestation_scope,
             "severity_counts": self.severity_counts,
             "owasp_counts": self.owasp_counts,
             "nist_counts": self.nist_counts,
@@ -246,3 +277,7 @@ class AuditReport:
 
     def to_json(self, indent: int = 2) -> str:
         return json.dumps(self.to_dict(), indent=indent)
+
+
+# Alias for callers referencing ScanResult terminology
+ScanResult = AuditReport

@@ -88,10 +88,30 @@ GOVERNANCE_CARD_TEMPLATE = Template(
 | **Audit Timestamp (UTC)** | `{{ report.timestamp }}` |
 | **Git Provenance** | {% if report.provenance.is_available %}`{{ report.provenance.branch }}@{{ report.provenance.commit_short }}` ({{ "dirty working tree" if report.provenance.is_dirty else "clean commit" }}){% else %}_Non-Git directory_{% endif %} |
 | **Evidence Digest (SHA-256)** | `{{ report.evidence_sha256 }}` |
+| **Control Coverage** | `{{ scope.control_coverage }}` (`{{ scope.verification_method }}`) |
 | **Files Scanned** | {{ report.scanned_files }} |
 | **AI Governance Readiness Score** | **{{ report.readiness_score }} / 100** (Grade **{{ report.risk_grade }}**) |
 | **Deployment Gate Status** | **{{ report.compliance_status }}** |
 | **Open Findings / Accepted Risks** | {{ report.findings | length }} open (Critical: {{ sev.CRITICAL }}, High: {{ sev.HIGH }}, Medium: {{ sev.MEDIUM }}, Low: {{ sev.LOW }}) · {{ report.accepted_findings | length }} risk-accepted |
+
+---
+
+## Attestation Scope & Control Boundary
+
+**Control Coverage:** `{{ scope.control_coverage }}` | **Verification Method:** `{{ scope.verification_method }}`
+
+### Static Code Technical Controls Verified (Automated)
+{% for item in scope.in_scope -%}
+- {{ item }}
+{% endfor %}
+
+### Organizational, Data, & Runtime Controls Required (Out of Scope)
+{% for item in scope.out_of_scope -%}
+- {{ item }}
+{% endfor %}
+
+> [!NOTE]
+> **Scope & Limitations Disclaimer:** {{ scope.disclaimer }}
 
 ---
 
@@ -152,10 +172,10 @@ Inventory of detected AI/ML SDKs, exact model identifiers, orchestration framewo
 
 ### Multi-Framework Control Crosswalk Matrix
 
-| OWASP LLM Category | NIST AI RMF 1.0 | NIST AI 600-1 | ISO/IEC 42001 | EU AI Act | SOC 2 / MITRE ATLAS | Open | Result |
-| :--- | :--- | :--- | :--- | :--- | :--- | :---: | :--- |
+| OWASP LLM Category | NIST AI RMF 1.0 | NIST AI 600-1 | ISO/IEC 42001 | EU AI Act | SOC 2 / MITRE ATLAS | Control Coverage | Open | Result |
+| :--- | :--- | :--- | :--- | :--- | :--- | :---: | :---: | :--- |
 {% for cat, desc, rmf, g600, iso, eu, soc_atlas in owasp_matrix -%}
-| **{{ cat }}** | `{{ rmf }}` | `{{ g600 }}` | `{{ iso }}` | {{ eu }} | `{{ soc_atlas }}` | {{ owasp_counts.get(cat, 0) }} | {{ "PASS" if owasp_counts.get(cat, 0) == 0 else "FAIL" }} |
+| **{{ cat }}** | `{{ rmf }}` | `{{ g600 }}` | `{{ iso }}` | {{ eu }} | `{{ soc_atlas }}` | `{{ scope.control_coverage }}` | {{ owasp_counts.get(cat, 0) }} | {{ "PASS" if owasp_counts.get(cat, 0) == 0 else "FAIL" }} |
 {% endfor %}
 
 ---
@@ -246,6 +266,7 @@ def render_governance_card(report: AuditReport) -> str:
     return GOVERNANCE_CARD_TEMPLATE.render(
         report=report,
         system=system,
+        scope=report.attestation_scope,
         sev=report.severity_counts,
         nist_counts=report.nist_counts,
         nist_scores=report.nist_scores,
